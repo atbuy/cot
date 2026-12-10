@@ -106,8 +106,59 @@ jobs:
           name: cot-${{ matrix.distro }}-x86_64
           path: dist/*.tar.gz
 
+  build-windows:
+    needs: verify
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Install dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            zip
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-rust
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_REF }}
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: COT_VERSION="$RELEASE_TAG" COT_COMMIT="$(git rev-parse HEAD)" cargo build --release --locked
+
+      - name: Smoke test
+        run: target/release/cot.exe version | grep -F "$RELEASE_TAG"
+
+      # Windows has no GTK, so the release carries its own. GTK finds its data
+      # in share/, next to the bin/ folder that holds the program.
+      - name: Package
+        run: |
+          mkdir -p dist/cot/bin dist/cot/share/glib-2.0/schemas
+          cp target/release/cot.exe dist/cot/bin/
+          ldd target/release/cot.exe | awk '$3 ~ /^\/ucrt64\// { print $3 }' | xargs -r cp -t dist/cot/bin/
+          cp /ucrt64/share/glib-2.0/schemas/gschemas.compiled dist/cot/share/glib-2.0/schemas/
+          (cd dist && zip -qr cot-windows-x86_64.zip cot)
+          # The bundle must run without MSYS2 on the PATH.
+          PATH=/c/Windows/System32 dist/cot/bin/cot.exe version | grep -F "$RELEASE_TAG"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: cot-windows-x86_64
+          path: dist/*.zip
+
   publish:
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -119,7 +170,7 @@ jobs:
       - name: Generate checksums
         run: |
           cd dist
-          sha256sum *.tar.gz > checksums.txt
+          sha256sum *.tar.gz *.zip > checksums.txt
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
@@ -131,13 +182,24 @@ jobs:
           body: |
             ## Install
 
+            On Linux:
+
             ```sh
             curl -fsSL https://raw.githubusercontent.com/atbuy/cot/main/install.sh | sh -s -- --version ${{ env.RELEASE_TAG }}
             ```
 
             Already installed? Run `cot self update`.
+
+            On Windows, in PowerShell:
+
+            ```powershell
+            irm https://raw.githubusercontent.com/atbuy/cot/main/install.ps1 | iex
+            ```
+
+            Run the same command again to update.
           fail_on_unmatched_files: true
           overwrite_files: true
           files: |
             dist/*.tar.gz
+            dist/*.zip
             dist/checksums.txt

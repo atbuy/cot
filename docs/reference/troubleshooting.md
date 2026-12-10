@@ -12,6 +12,13 @@ Most problems print a message when cot runs from a terminal, which a keybind hid
 - Check whether cot is already open. A second run exits without doing anything.
 - Run it from a terminal and read the error.
 
+On Windows, cot shows errors in a message box instead, as it has no terminal when started from its shortcut key.
+
+## Nothing happens when I press the shortcut key on Windows
+
+- The key belongs to the **cot** entry in the Start menu. Right-click it, choose **More** > **Open file location**, open the shortcut's **Properties**, and check **Shortcut key**.
+- Another program may use the same key. Pick a different one there, or run the [install command](../tutorial/installation.md#windows) with `-Hotkey`.
+
 ## `could not run grim` or `could not run wl-copy`
 
 The tool is not installed or not on your `PATH`:

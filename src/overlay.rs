@@ -12,7 +12,11 @@ use gtk::glib::{self, subclass::prelude::*};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{graphene, EventControllerKey, EventControllerLegacy};
+#[cfg(windows)]
+use gdk4_win32::Win32Surface;
+#[cfg(target_os = "linux")]
 use gdk4_x11::X11Surface;
+#[cfg(target_os = "linux")]
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::backend::Backend;
@@ -22,16 +26,34 @@ use crate::palette::{self, Overrides};
 use crate::render::{self, BarState, Capture};
 use crate::settings::Settings;
 use crate::toolbar::Button;
+#[cfg(windows)]
+use crate::win32;
 use crate::windows;
 use crate::workspace::{Action, Key, Outcome, Workspace};
+#[cfg(target_os = "linux")]
 use crate::x11;
 
-/// Physical keys for shortcuts, so they work on non-Latin layouts too.
-const KEYCODE_Z: u32 = 52;
-const KEYCODE_Y: u32 = 29;
-const KEYCODE_S: u32 = 39;
-const KEYCODE_C: u32 = 54;
+/// Physical keys for shortcuts, so they work on non-Latin layouts too. These
+/// are evdev codes plus 8, as X11 and Wayland number keys.
+#[cfg(target_os = "linux")]
+mod keycode {
+    pub const Z: u32 = 52;
+    pub const Y: u32 = 29;
+    pub const S: u32 = 39;
+    pub const C: u32 = 54;
+}
+
+/// Windows virtual-key codes, which stay on the Latin letters in most layouts.
+#[cfg(windows)]
+mod keycode {
+    pub const Z: u32 = 0x5A;
+    pub const Y: u32 = 0x59;
+    pub const S: u32 = 0x53;
+    pub const C: u32 = 0x43;
+}
+
 const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+#[cfg(target_os = "linux")]
 const FOCUS_CHECK: Duration = Duration::from_millis(50);
 
 fn rgb(hex: u32) -> RGBA {
@@ -414,6 +436,7 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
         .reduce(|a, b| a.union(&b))
         .ok_or("no monitors found")?;
 
+    #[cfg(target_os = "linux")]
     let x11_overlay = match backend {
         Backend::X11 => Some(Rc::new(x11::Overlay::connect()?)),
         Backend::Wayland => None,
@@ -427,7 +450,7 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
         bounds,
         effects: RefCell::default(),
         views: RefCell::default(),
-        workspace: RefCell::new(Workspace::new(rects, windows::on_screen(backend, scale), bounds, settings, overrides)),
+        workspace: RefCell::new(Workspace::new(rects, windows::on_screen(backend, scale, &bounds), bounds, settings, overrides)),
         cursor: Cell::new("crosshair"),
         tooltip_timer: RefCell::new(None),
         result: Cell::new(None),
@@ -443,6 +466,7 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
                 let Some(window) = build_window(app, &frame, rect, &session) else {
                     continue;
                 };
+                #[cfg(target_os = "linux")]
                 match &x11_overlay {
                     None => anchor_layer_shell(&window, monitor),
                     Some(overlay) => {
@@ -450,6 +474,11 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
                         make_unmanaged(&window, overlay, &physical(&rect, monitor.scale_factor()), needs_focus);
                         needs_focus = false;
                     }
+                }
+                #[cfg(windows)]
+                {
+                    cover_monitor(&window, monitor, needs_focus);
+                    needs_focus = false;
                 }
                 window.present();
             }
@@ -484,10 +513,12 @@ fn texture_of(image: Image) -> gdk::Texture {
     .upcast()
 }
 
+#[cfg(target_os = "linux")]
 fn physical(rect: &Rect, scale: i32) -> Rect {
     Rect { x: rect.x * scale, y: rect.y * scale, w: rect.w * scale, h: rect.h * scale }
 }
 
+#[cfg(target_os = "linux")]
 fn anchor_layer_shell(window: &gtk::ApplicationWindow, monitor: &gdk::Monitor) {
     window.init_layer_shell();
     window.set_namespace(Some("cot"));
@@ -502,6 +533,7 @@ fn anchor_layer_shell(window: &gtk::ApplicationWindow, monitor: &gdk::Monitor) {
 
 /// Without this a tiling window manager would place the overlay like any
 /// other window, and only on one monitor.
+#[cfg(target_os = "linux")]
 fn make_unmanaged(window: &gtk::ApplicationWindow, overlay: &Rc<x11::Overlay>, rect: &Rect, takes_focus: bool) {
     window.set_decorated(false);
     WidgetExt::realize(window);
@@ -523,6 +555,31 @@ fn make_unmanaged(window: &gtk::ApplicationWindow, overlay: &Rc<x11::Overlay>, r
             }
         });
     }
+}
+
+/// Fills one monitor, above the taskbar and out of Alt+Tab. Only the first
+/// window takes the keyboard: every key handler shares the session.
+#[cfg(windows)]
+fn cover_monitor(window: &gtk::ApplicationWindow, monitor: &gdk::Monitor, takes_focus: bool) {
+    fn handle(window: &gtk::ApplicationWindow) -> Option<*mut std::ffi::c_void> {
+        let surface = window.surface().and_downcast::<Win32Surface>();
+        if surface.is_none() {
+            eprintln!("cot: GTK is not using Win32, so the overlay may be misplaced");
+        }
+        Some(surface?.handle().0)
+    }
+    window.set_decorated(false);
+    window.fullscreen_on_monitor(monitor);
+    window.connect_realize(|window| {
+        if let Some(hwnd) = handle(window) {
+            win32::hide_from_taskbar(hwnd);
+        }
+    });
+    window.connect_map(move |window| {
+        if let Some(hwnd) = handle(window) {
+            win32::raise_overlay(hwnd, takes_focus);
+        }
+    });
 }
 
 fn build_window(
@@ -609,16 +666,16 @@ fn key_controller(session: Rc<Session>) -> EventControllerKey {
             gdk::Key::Escape => Key::Escape,
             gdk::Key::Return | gdk::Key::KP_Enter => Key::Enter,
             gdk::Key::BackSpace => Key::Backspace,
-            _ if ctrl && keycode == KEYCODE_Z => {
+            _ if ctrl && keycode == keycode::Z => {
                 if shift {
                     Key::Redo
                 } else {
                     Key::Undo
                 }
             }
-            _ if ctrl && keycode == KEYCODE_Y => Key::Redo,
-            _ if ctrl && keycode == KEYCODE_S => Key::Save,
-            _ if ctrl && keycode == KEYCODE_C => Key::Copy,
+            _ if ctrl && keycode == keycode::Y => Key::Redo,
+            _ if ctrl && keycode == keycode::S => Key::Save,
+            _ if ctrl && keycode == keycode::C => Key::Copy,
             _ if ctrl || alt => return glib::Propagation::Proceed,
             _ => match key.to_unicode() {
                 Some(c) if !c.is_control() => Key::Char(c),

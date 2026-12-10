@@ -27,3 +27,28 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Install dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-rust
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked
+
+      - name: Test
+        run: cargo test --locked
