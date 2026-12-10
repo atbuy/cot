@@ -8,6 +8,8 @@ cot reads its settings from:
 
 If `XDG_CONFIG_HOME` is set to an absolute path, the file is `$XDG_CONFIG_HOME/cot/config.toml` instead.
 
+On Windows, the file is `%LOCALAPPDATA%\cot\config.toml`.
+
 The file is optional, and anything left out keeps its default. It is read each time cot starts, so a change applies from the next screenshot.
 
 ## Example
@@ -50,6 +52,8 @@ Also available in the settings panel.
 ### `save_folder`
 
 Where ++ctrl+s++ and the **Save** button put screenshots. It must be an absolute path or start with `~/`. Default: `"~/Pictures/Screenshots"`.
+
+On Windows, `~` is your user folder, so the default is `%USERPROFILE%\Pictures\Screenshots`. `~\` works as well as `~/`, and absolute paths include the drive, such as `"D:\\Screenshots"`. TOML needs backslashes doubled inside double quotes; single quotes take them as written: `'D:\Screenshots'`.
 
 ### `colors`
 

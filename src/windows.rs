@@ -1,5 +1,9 @@
 //! Which windows are on screen right now, according to the window manager.
 
+//! On Hyprland the answer comes from `hyprctl`, on X11 from EWMH, and on
+//! Windows from the system's own window list.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::collections::HashSet;
 use std::process::{Command, Stdio};
 
@@ -8,6 +12,9 @@ use serde::Deserialize;
 
 use crate::backend::Backend;
 use crate::geometry::Rect;
+#[cfg(windows)]
+use crate::win32;
+#[cfg(target_os = "linux")]
 use crate::x11;
 
 #[derive(Deserialize)]
@@ -78,14 +85,20 @@ fn query<T: DeserializeOwned>(what: &str) -> Result<T, String> {
 }
 
 /// The windows on screen, topmost first, in overlay coordinates. `scale` is
-/// image pixels per overlay coordinate. Without the window manager's answer
-/// there is simply nothing to snap to, and dragging a selection still works.
-pub fn on_screen(backend: Backend, scale: f64) -> Vec<Rect> {
+/// image pixels per overlay coordinate, and `bounds` the monitor layout in
+/// overlay coordinates. Without the window manager's answer there is simply
+/// nothing to snap to, and dragging a selection still works.
+#[cfg_attr(target_os = "linux", allow(unused_variables))]
+pub fn on_screen(backend: Backend, scale: f64, bounds: &Rect) -> Vec<Rect> {
     let stack = match backend {
+        #[cfg(target_os = "linux")]
         Backend::Wayland => {
             query("clients").and_then(|clients| Ok(visible_stack(clients, &query::<Vec<Monitor>>("monitors")?)))
         }
+        #[cfg(target_os = "linux")]
         Backend::X11 => x11::window_stack(scale).map_err(|e| e.to_string()),
+        #[cfg(windows)]
+        Backend::Windows => win32::window_stack(scale, (bounds.x, bounds.y)).map_err(|e| e.to_string()),
     };
     stack.unwrap_or_else(|e| {
         eprintln!("cot: window snapping is off: {e}");

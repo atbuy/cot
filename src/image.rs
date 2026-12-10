@@ -1,10 +1,14 @@
 //! The captured frame: an RGB buffer, how to get one, and how to encode it.
 
 use std::error::Error;
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 
 use crate::backend::Backend;
 use crate::geometry::Rect;
+#[cfg(windows)]
+use crate::win32;
+#[cfg(target_os = "linux")]
 use crate::x11;
 
 /// How large the effects are at a capture scale of 1, in pixels. Both are
@@ -31,9 +35,18 @@ impl Image {
     /// Captures every monitor at once. Must run before any window of ours
     /// exists: a surface under the pointer is what ends hover states.
     pub fn capture(backend: Backend, include_cursor: bool) -> Result<Image, Box<dyn Error>> {
-        if backend == Backend::X11 {
-            return x11::capture(include_cursor);
+        match backend {
+            #[cfg(target_os = "linux")]
+            Backend::Wayland => Image::capture_with_grim(include_cursor),
+            #[cfg(target_os = "linux")]
+            Backend::X11 => x11::capture(include_cursor),
+            #[cfg(windows)]
+            Backend::Windows => win32::capture(include_cursor),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn capture_with_grim(include_cursor: bool) -> Result<Image, Box<dyn Error>> {
         let mut grim = Command::new("grim");
         grim.args(["-t", "ppm"]);
         if include_cursor {
@@ -52,6 +65,7 @@ impl Image {
     }
 
     /// Parses the binary PPM that grim writes: `P6\n<w> <h>\n255\n<pixels>`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn from_ppm(mut data: Vec<u8>) -> Result<Image, Box<dyn Error>> {
         let mut pos = 0;
         let mut next_token = || -> Result<String, Box<dyn Error>> {

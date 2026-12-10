@@ -1,11 +1,16 @@
 //! `cot self update`: replaces this binary with the latest GitHub release.
+//! On Windows the installer does this instead, as a running program can't
+//! replace the libraries it has loaded.
+#![cfg_attr(windows, allow(dead_code))]
 
 use std::error::Error;
 use std::fs::{self, DirBuilder};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[cfg(not(windows))]
 use crate::version;
 
 const REPO: &str = "atbuy/cot";
@@ -86,7 +91,10 @@ struct WorkDir(PathBuf);
 impl WorkDir {
     fn new() -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!("cot-update-{}", std::process::id()));
+        #[cfg(unix)]
         DirBuilder::new().mode(0o700).create(&path)?;
+        #[cfg(not(unix))]
+        DirBuilder::new().create(&path)?;
         Ok(WorkDir(path))
     }
 }
@@ -111,9 +119,11 @@ fn verify_checksum(file: &Path, name: &str, checksums: &str) -> Result<(), Box<d
 fn replace_binary(new: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
     let folder = target.parent().ok_or("the binary has no parent folder")?;
     let staged = folder.join(format!(".cot-update-{}", std::process::id()));
-    let result = fs::copy(new, &staged)
-        .and_then(|_| fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)))
-        .and_then(|()| fs::rename(&staged, target));
+    let result = fs::copy(new, &staged).and_then(|_| {
+        #[cfg(unix)]
+        fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
+        fs::rename(&staged, target)
+    });
     if let Err(e) = result {
         let _ = fs::remove_file(&staged);
         return Err(format!("could not replace {}: {e}", target.display()).into());
@@ -121,6 +131,16 @@ fn replace_binary(new: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub fn self_update(_force: bool) -> Result<(), Box<dyn Error>> {
+    Err(format!(
+        "on Windows, update by running the installer again in PowerShell:\n  \
+         irm https://raw.githubusercontent.com/{REPO}/main/install.ps1 | iex"
+    )
+    .into())
+}
+
+#[cfg(not(windows))]
 pub fn self_update(force: bool) -> Result<(), Box<dyn Error>> {
     if !version::IS_RELEASE && !force {
         return Err("this copy was built from source. Run `git pull && make install`, \

@@ -1,3 +1,6 @@
+// A console program would flash a terminal window on every keypress.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod backend;
 mod editor;
 mod geometry;
@@ -11,17 +14,24 @@ mod settings;
 mod toolbar;
 mod update;
 mod version;
+#[cfg(windows)]
+mod win32;
 mod windows;
 mod workspace;
+#[cfg(target_os = "linux")]
 mod x11;
 
 use std::error::Error;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
+#[cfg(target_os = "linux")]
 use std::os::linux::net::SocketAddrExt;
+#[cfg(target_os = "linux")]
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+#[cfg(target_os = "linux")]
+use std::process::{Command, Stdio};
+use std::process::ExitCode;
 use std::rc::Rc;
 
 use clap::{Parser, Subcommand};
@@ -81,6 +91,7 @@ enum SelfCommand {
 
 /// Holds an abstract socket for the life of the process, so that a second
 /// press of the keybind doesn't capture the first run's overlay.
+#[cfg(target_os = "linux")]
 fn acquire_instance_lock() -> io::Result<Option<UnixListener>> {
     let scope = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
     let addr = SocketAddr::from_abstract_name(format!("cot:{scope}"))?;
@@ -91,7 +102,16 @@ fn acquire_instance_lock() -> io::Result<Option<UnixListener>> {
     }
 }
 
-fn copy_to_clipboard(png: &[u8], backend: Backend) -> Result<(), Box<dyn Error>> {
+#[cfg(windows)]
+use crate::win32::acquire_instance_lock;
+
+#[cfg(windows)]
+fn copy_to_clipboard(png: &[u8], image: &Image, _backend: Backend) -> Result<(), Box<dyn Error>> {
+    win32::copy_to_clipboard(png, image)
+}
+
+#[cfg(target_os = "linux")]
+fn copy_to_clipboard(png: &[u8], _image: &Image, backend: Backend) -> Result<(), Box<dyn Error>> {
     // The tool stays behind to serve the clipboard, so it must not inherit our
     // stdout: whoever is reading that pipe would never see it close.
     let (program, args) = backend.clipboard_command();
@@ -132,7 +152,7 @@ fn write_new_file(dir: &Path, stem: &str, bytes: &[u8]) -> io::Result<PathBuf> {
 }
 
 fn save_screenshot(png: &[u8], folder: Option<&Path>) -> Result<(), Box<dyn Error>> {
-    let folder = folder.ok_or("HOME is not set, so set save_folder in the config file")?;
+    let folder = folder.ok_or("your home folder is unknown, so set save_folder in the config file")?;
     let stamp = glib::DateTime::now_local()?.format("%Y-%m-%d_%H-%M-%S")?;
     write_new_file(folder, &format!("cot-{stamp}"), png)
         .map_err(|e| format!("could not save to {}: {e}", folder.display()))?;
@@ -154,6 +174,8 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     };
 
     let backend = Backend::detect()?;
+    #[cfg(windows)]
+    win32::use_physical_pixels();
     let frame = Rc::new(Image::capture(backend, args.cursor)?);
     let config = Config::load();
     palette::set(config.palette);
@@ -175,17 +197,24 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
         (Some(path), _) => {
             fs::write(&path, png).map_err(|e| format!("could not write {}: {e}", path.display()))?
         }
-        (None, Action::Copy) => copy_to_clipboard(&png, backend)?,
+        (None, Action::Copy) => copy_to_clipboard(&png, &result, backend)?,
         (None, Action::Save) => save_screenshot(&png, config.save_folder.as_deref())?,
     }
     Ok(())
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    let has_console = win32::attach_console();
     match run(Args::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("cot: {e}");
+            // Started from a keybind, there is no terminal to show this.
+            #[cfg(windows)]
+            if !has_console {
+                win32::show_error(&e.to_string());
+            }
             ExitCode::FAILURE
         }
     }

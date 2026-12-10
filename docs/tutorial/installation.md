@@ -1,6 +1,6 @@
 # Installation
 
-cot is developed on Arch Linux with Hyprland, and has prebuilt releases for Arch and for Ubuntu 26.04 with X11. See [Compatibility](../reference/compatibility.md) for what else may work.
+cot is developed on Arch Linux with Hyprland, and has prebuilt releases for Arch, for Ubuntu 26.04 with X11, and for [Windows](#windows). See [Compatibility](../reference/compatibility.md) for what else may work.
 
 ## Install with the script
 
@@ -95,6 +95,37 @@ Add one line to your window manager's config. Use the full path, because its `PA
     ```
 
 Any key combination works. You can add a second bind with [`--full`](../reference/command-line.md) to take all monitors without selecting.
+
+## Windows
+
+In PowerShell:
+
+```powershell title="Install latest"
+irm https://raw.githubusercontent.com/atbuy/cot/main/install.ps1 | iex
+```
+
+The script downloads the release, verifies its checksum, and installs it to `%LOCALAPPDATA%\Programs\cot`. It adds cot to the Start menu with the shortcut key ++ctrl+f12++, and puts it on your `PATH` for use from a terminal. The release includes everything cot needs, so there are no dependencies to install.
+
+To pick a version, or a different key, run the script as a script block:
+
+```powershell title="Install a specific version with another key"
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/atbuy/cot/main/install.ps1))) -Version v0.4.0 -Hotkey "CTRL+ALT+S"
+```
+
+Pass `-Hotkey ""` for no key. You can also change it later in the properties of the Start menu entry.
+
+To update, run the install command again. To uninstall, pass `-Uninstall`. Your settings stay in `%LOCALAPPDATA%\cot` until you delete them.
+
+To build from source, install [MSYS2](https://www.msys2.org), then in its UCRT64 shell:
+
+```bash
+pacman -S --needed git mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-rust
+git clone https://github.com/atbuy/cot
+cd cot
+cargo build --release
+```
+
+This build needs the GTK libraries from MSYS2, so run it from the UCRT64 shell, or add `C:\msys64\ucrt64\bin` to your `PATH`.
 
 ## Uninstall
 

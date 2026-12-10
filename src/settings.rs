@@ -1,4 +1,5 @@
-//! User preferences, kept in `~/.config/cot/config.toml`.
+//! User preferences, kept in `~/.config/cot/config.toml`, or in
+//! `%LOCALAPPDATA%\cot\config.toml` on Windows.
 
 use std::fs;
 use std::io;
@@ -52,10 +53,26 @@ pub struct Config {
     /// The theme with `overrides` applied.
     pub palette: Palette,
     pub overrides: Overrides,
-    /// `None` only if no folder is configured and `HOME` is not set.
+    /// `None` only if no folder is configured and the home folder is unknown.
     pub save_folder: Option<PathBuf>,
 }
 
+#[cfg(windows)]
+fn config_path() -> Option<PathBuf> {
+    Some(gtk::glib::user_config_dir().join("cot").join("config.toml"))
+}
+
+#[cfg(windows)]
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(PathBuf::from)
+}
+
+#[cfg(not(windows))]
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+#[cfg(not(windows))]
 fn config_path() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -68,11 +85,13 @@ fn default_save_folder(home: Option<&Path>) -> Option<PathBuf> {
     Some(home?.join("Pictures").join("Screenshots"))
 }
 
-/// Resolves a configured folder: absolute, or starting with `~/`.
+/// Resolves a configured folder: absolute, or starting with `~/` (or `~\\`
+/// on Windows).
 fn expand_folder(text: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
     let path = match text.strip_prefix('~') {
         Some("") => home?.to_path_buf(),
-        Some(rest) => home?.join(rest.strip_prefix('/')?),
+        Some(rest) => home?.join(rest.strip_prefix(separators)?),
         None => PathBuf::from(text),
     };
     path.is_absolute().then_some(path)
@@ -135,8 +154,7 @@ impl Config {
 
     pub fn load() -> Config {
         let text = config_path().and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default();
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let (config, warnings) = Config::parse(&text, home.as_deref());
+        let (config, warnings) = Config::parse(&text, home_dir().as_deref());
         for warning in warnings {
             eprintln!("cot: config: {warning}");
         }
@@ -213,8 +231,9 @@ impl Settings {
 mod tests {
     use super::*;
 
+    /// Absolute on either system, so that `~/` resolves.
     fn home() -> Option<&'static Path> {
-        Some(Path::new("/home/me"))
+        Some(Path::new(if cfg!(windows) { "C:\\home\\me" } else { "/home/me" }))
     }
 
     fn parse(text: &str) -> (Config, Vec<String>) {
@@ -229,7 +248,7 @@ mod tests {
         assert!(config.settings.magnifier);
         assert_eq!(config.settings.after_select, AfterSelect::Edit);
         assert_eq!(config.palette, Palette::default());
-        assert_eq!(config.save_folder, Some(PathBuf::from("/home/me/Pictures/Screenshots")));
+        assert_eq!(config.save_folder, home().map(|home| home.join("Pictures").join("Screenshots")));
     }
 
     #[test]
@@ -249,7 +268,7 @@ mod tests {
         );
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(config.settings, Settings { after_select: AfterSelect::Instant, magnifier: false, theme: None });
-        assert_eq!(config.save_folder, Some(PathBuf::from("/home/me/shots")));
+        assert_eq!(config.save_folder, home().map(|home| home.join("shots")));
         assert_eq!(
             config.palette,
             Palette { selection: 0x112233, surface: 0x445566, text: 0x778899, annotation: 0xAABBCC }
@@ -354,6 +373,8 @@ mod tests {
         assert_eq!(config.settings, Settings::default());
     }
 
+    // Their paths are only absolute on Unix.
+    #[cfg(unix)]
     #[test]
     fn folders_can_be_absolute_or_under_home() {
         assert_eq!(expand_folder("/mnt/shots", home()), Some(PathBuf::from("/mnt/shots")));
@@ -363,11 +384,23 @@ mod tests {
         assert_eq!(expand_folder("", home()), None);
     }
 
+    // Their paths are only absolute on Unix.
+    #[cfg(unix)]
     #[test]
     fn no_home_and_no_folder_means_no_save_folder() {
         assert_eq!(Config::parse("", None).0.save_folder, None);
         let (config, _) = Config::parse("save_folder = \"/mnt/shots\"", None);
         assert_eq!(config.save_folder, Some(PathBuf::from("/mnt/shots")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_folders_can_be_absolute_or_under_home() {
+        let home = Some(Path::new("C:\\Users\\me"));
+        assert_eq!(expand_folder("D:\\shots", home), Some(PathBuf::from("D:\\shots")));
+        assert_eq!(expand_folder("~\\a\\b", home), Some(PathBuf::from("C:\\Users\\me\\a\\b")));
+        assert_eq!(expand_folder("~/a", home), Some(PathBuf::from("C:\\Users\\me\\a")));
+        assert_eq!(expand_folder("\\shots", home), None);
     }
 
     #[test]
