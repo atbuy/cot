@@ -19,6 +19,7 @@ theme = "ultraviolet"
 after_select = "edit"
 magnifier = true
 save_folder = "~/Pictures/Screenshots"
+video_folder = "~/Videos/Screencasts"
 
 [colors]
 selection = "#FF8800"
@@ -54,6 +55,10 @@ Also available in the settings panel.
 Where ++ctrl+s++ and the **Save** button put screenshots. It must be an absolute path or start with `~/`. Default: `"~/Pictures/Screenshots"`.
 
 On Windows, `~` is your user folder, so the default is `%USERPROFILE%\Pictures\Screenshots`. `~\` works as well as `~/`, and absolute paths include the drive, such as `"D:\\Screenshots"`. TOML needs backslashes doubled inside double quotes; single quotes take them as written: `'D:\Screenshots'`.
+
+### `video_folder`
+
+Where `cot record` puts videos. The same rules apply as for `save_folder`. Default: `"~/Videos/Screencasts"`.
 
 ### `colors`
 

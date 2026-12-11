@@ -55,6 +55,8 @@ pub struct Config {
     pub overrides: Overrides,
     /// `None` only if no folder is configured and the home folder is unknown.
     pub save_folder: Option<PathBuf>,
+    /// Where recordings go. `None` under the same condition as `save_folder`.
+    pub video_folder: Option<PathBuf>,
 }
 
 #[cfg(windows)]
@@ -85,6 +87,10 @@ fn default_save_folder(home: Option<&Path>) -> Option<PathBuf> {
     Some(home?.join("Pictures").join("Screenshots"))
 }
 
+fn default_video_folder(home: Option<&Path>) -> Option<PathBuf> {
+    Some(home?.join("Videos").join("Screencasts"))
+}
+
 /// Resolves a configured folder: absolute, or starting with `~/` (or `~\\`
 /// on Windows).
 fn expand_folder(text: &str, home: Option<&Path>) -> Option<PathBuf> {
@@ -106,6 +112,7 @@ impl Config {
             palette: Palette::default(),
             overrides: Overrides::default(),
             save_folder: default_save_folder(home),
+            video_folder: default_video_folder(home),
         };
         let mut warnings = Vec::new();
         let doc = match text.parse::<DocumentMut>() {
@@ -141,6 +148,10 @@ impl Config {
                 },
                 "save_folder" => match item.as_str().and_then(|text| expand_folder(text, home)) {
                     Some(folder) => config.save_folder = Some(folder),
+                    None => invalid("an absolute path or one starting with ~/"),
+                },
+                "video_folder" => match item.as_str().and_then(|text| expand_folder(text, home)) {
+                    Some(folder) => config.video_folder = Some(folder),
                     None => invalid("an absolute path or one starting with ~/"),
                 },
                 "theme" => {}
@@ -391,6 +402,17 @@ mod tests {
         assert_eq!(Config::parse("", None).0.save_folder, None);
         let (config, _) = Config::parse("save_folder = \"/mnt/shots\"", None);
         assert_eq!(config.save_folder, Some(PathBuf::from("/mnt/shots")));
+    }
+
+    #[test]
+    fn reads_the_video_folder() {
+        let (config, warnings) = parse("video_folder = \"~/clips\"");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.video_folder, home().map(|home| home.join("clips")));
+        assert_eq!(parse("").0.video_folder, home().map(|home| home.join("Videos").join("Screencasts")));
+        let (config, warnings) = parse("video_folder = \"clips\"");
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(config.video_folder, default_video_folder(home()));
     }
 
     #[cfg(windows)]

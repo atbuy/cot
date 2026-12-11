@@ -19,11 +19,28 @@ With no options, cot freezes the screen and opens the overlay.
 | Command            | Description                     |
 | ------------------ | ------------------------------- |
 | `cot version`      | Prints version information      |
+| `cot record`       | Records an area of the screen   |
 | `cot self update`  | Updates to the latest release   |
 
 `cot self update` downloads the release for your distribution, verifies its checksum, checks that it runs on your system, and then replaces the binary. If you installed system-wide, run it with `sudo`.
 
 A copy built from source won't update itself, so use `git pull && make install` for those. `cot self update --force` replaces it with the latest release anyway, and also reinstalls when you are already up to date.
+
+## Recording
+
+`cot record` opens the same overlay. Select an area, a window or a monitor and press ++enter++, and recording starts as soon as the overlay closes. Run `cot record` again to stop, which is easiest from a keybind of its own:
+
+```bash
+cot record                      # starts, or stops the recording in progress
+cot record -o ~/Desktop/bug.mp4 # writes there instead of the videos folder
+```
+
+Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-2026-12-11_14-03-27.mp4`, and cot prints the path when the recording stops. The extension given to `-o` picks the container, such as `.mkv` or `.webm`.
+
+- Recording works on Wayland compositors that support wlroots screen capture, such as Hyprland and Sway, and needs [wf-recorder](https://github.com/ammen99/wf-recorder). X11 and Windows are not supported yet.
+- A recording covers one monitor. If the area spans several, only the part on the monitor that holds most of it is recorded.
+- There is no sound yet, and annotations drawn in the overlay are left out.
+- A window is recorded as the area it covered when you selected it. Moving the window doesn't move the recording.
 
 ## Examples
 
@@ -50,5 +67,5 @@ cot --cursor
 - `-o` replaces an existing file at that path. The ++ctrl+s++ save never overwrites one.
 - `--full` never opens the overlay, so it copies to the clipboard unless `-o` is given.
 - Cancelling exits with status `0` and writes nothing.
-- Starting cot while it is already open exits immediately and does nothing.
+- Starting cot while it is already open exits immediately and does nothing, except that `cot record` stops a recording in progress.
 - Errors are printed to the terminal, and cot exits with status `1`.

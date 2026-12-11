@@ -150,6 +150,10 @@ pub fn draw_shape(cr: &cairo::Context, shape: &Shape, in_progress: bool) -> Draw
 pub struct Capture {
     /// The crop, in pixels of the full frame.
     pub region: Rect,
+    /// The same area in overlay coordinates, which are the compositor's.
+    pub selection: Rect,
+    /// Every monitor, in overlay coordinates.
+    pub monitors: Vec<Rect>,
     pub shapes: Vec<Shape>,
     pub bounds: Rect,
     pub scale: f64,
@@ -556,7 +560,7 @@ mod tests {
     }
 
     fn capture(shapes: Vec<Shape>, region: Rect, bounds: Rect, scale: f64) -> Capture {
-        Capture { region, shapes, bounds, scale }
+        Capture { region, selection: region, monitors: vec![bounds], shapes, bounds, scale }
     }
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {

@@ -8,6 +8,8 @@ mod image;
 mod magnifier;
 mod overlay;
 mod palette;
+#[cfg(target_os = "linux")]
+mod record;
 mod render;
 mod selection;
 mod settings;
@@ -22,12 +24,12 @@ mod workspace;
 mod x11;
 
 use std::error::Error;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 #[cfg(target_os = "linux")]
 use std::os::linux::net::SocketAddrExt;
 #[cfg(target_os = "linux")]
-use std::os::unix::net::{SocketAddr, UnixListener};
+use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
@@ -74,6 +76,17 @@ enum Commands {
     /// Print version information
     Version,
 
+    /// Record an area of the screen to a video. Run it again to stop.
+    ///
+    /// Select the area as for a screenshot and press Enter. Recording starts
+    /// right away and goes to ~/Videos/Screencasts, until `cot record` runs
+    /// again. Wayland only for now, and it needs wf-recorder.
+    Record {
+        /// Write the video to this path instead of the videos folder
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<PathBuf>,
+    },
+
     /// Manage this installation of cot
     #[command(name = "self", subcommand)]
     Manage(SelfCommand),
@@ -93,13 +106,17 @@ enum SelfCommand {
 /// press of the keybind doesn't capture the first run's overlay.
 #[cfg(target_os = "linux")]
 fn acquire_instance_lock() -> io::Result<Option<UnixListener>> {
-    let scope = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
-    let addr = SocketAddr::from_abstract_name(format!("cot:{scope}"))?;
-    match UnixListener::bind_addr(&addr) {
+    match UnixListener::bind_addr(&instance_address()?) {
         Ok(listener) => Ok(Some(listener)),
         Err(e) if e.kind() == ErrorKind::AddrInUse => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn instance_address() -> io::Result<SocketAddr> {
+    let scope = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+    SocketAddr::from_abstract_name(format!("cot:{scope}"))
 }
 
 #[cfg(windows)]
@@ -130,32 +147,89 @@ fn copy_to_clipboard(png: &[u8], _image: &Image, backend: Backend) -> Result<(),
     Ok(())
 }
 
-/// Writes a new file named after `stem`, adding a number if that name is taken.
-fn write_new_file(dir: &Path, stem: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+/// Creates a new, empty file named after `stem`, adding a number if that
+/// name is taken.
+fn create_new_file(dir: &Path, stem: &str, extension: &str) -> io::Result<(File, PathBuf)> {
     fs::create_dir_all(dir)?;
     let mut attempt = 0;
     loop {
         let name = match attempt {
-            0 => format!("{stem}.png"),
-            n => format!("{stem}-{n}.png"),
+            0 => format!("{stem}.{extension}"),
+            n => format!("{stem}-{n}.{extension}"),
         };
         let path = dir.join(name);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                return Ok(path);
-            }
+            Ok(file) => return Ok((file, path)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => attempt += 1,
             Err(e) => return Err(e),
         }
     }
 }
 
+/// Writes a new PNG named after `stem`, adding a number if that name is taken.
+fn write_new_file(dir: &Path, stem: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (mut file, path) = create_new_file(dir, stem, "png")?;
+    file.write_all(bytes)?;
+    Ok(path)
+}
+
+/// The base of a new file's name, such as `cot-2026-12-11_14-03-27`.
+fn file_stem() -> Result<String, glib::BoolError> {
+    let stamp = glib::DateTime::now_local()?.format("%Y-%m-%d_%H-%M-%S")?;
+    Ok(format!("cot-{stamp}"))
+}
+
 fn save_screenshot(png: &[u8], folder: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let folder = folder.ok_or("your home folder is unknown, so set save_folder in the config file")?;
-    let stamp = glib::DateTime::now_local()?.format("%Y-%m-%d_%H-%M-%S")?;
-    write_new_file(folder, &format!("cot-{stamp}"), png)
-        .map_err(|e| format!("could not save to {}: {e}", folder.display()))?;
+    write_new_file(folder, &file_stem()?, png).map_err(|e| format!("could not save to {}: {e}", folder.display()))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn record_screen(_output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
+    Err("recording works only on Wayland so far".into())
+}
+
+/// Selects an area and records it, or stops the recording already running.
+#[cfg(target_os = "linux")]
+fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
+    let Some(lock) = acquire_instance_lock()? else {
+        // An open screenshot overlay never answers, so this leaves it alone.
+        UnixStream::connect_addr(&instance_address()?).map_err(|e| format!("could not stop the recording: {e}"))?;
+        return Ok(());
+    };
+    let backend = Backend::detect()?;
+    if backend != Backend::Wayland {
+        return Err("recording works only on Wayland so far".into());
+    }
+    let frame = Rc::new(Image::capture(backend, false)?);
+    let config = Config::load();
+    palette::set(config.palette);
+    let Some((capture, _)) = overlay::select_region(frame, config.settings, config.overrides, backend)? else {
+        return Ok(());
+    };
+    if !capture.shapes.is_empty() {
+        eprintln!("cot: annotations are not recorded yet, so they were left out");
+    }
+
+    let (area, cut) = record::on_one_monitor(capture.selection, &capture.monitors).ok_or("the selected area is on no monitor")?;
+    if cut {
+        eprintln!("cot: a recording covers one monitor, so only the part on that monitor is recorded");
+    }
+
+    let path = match output {
+        Some(path) => path,
+        None => {
+            let folder = config
+                .video_folder
+                .ok_or("your home folder is unknown, so set video_folder in the config file")?;
+            let (_, path) = create_new_file(&folder, &file_stem()?, "mp4")
+                .map_err(|e| format!("could not save to {}: {e}", folder.display()))?;
+            path
+        }
+    };
+    record::record(area, &path, &lock)?;
+    println!("{}", path.display());
     Ok(())
 }
 
@@ -166,6 +240,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         Some(Commands::Manage(SelfCommand::Update { force })) => return update::self_update(force),
+        Some(Commands::Record { output }) => return record_screen(output),
         None => {}
     }
 
