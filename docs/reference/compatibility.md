@@ -11,6 +11,10 @@ cot is developed and used on Arch Linux with Hyprland, and also runs on X11 with
 | Other X11 window managers                                                    | May work, not tested. Snapping needs EWMH support    |
 | Windows 10 and 11, 64-bit                                                    | Supported, including window snapping                 |
 
+## Recording
+
+`cot record` works on Wayland compositors that `wf-recorder` supports, which are those with wlroots screen capture, such as Hyprland and Sway. The wait for the overlay to fade out before recording is tuned to Hyprland's animations, and other compositors don't animate it. Recording is not available on X11 or Windows yet.
+
 ## Monitors
 
 Multiple monitors with different resolutions, positions and rotations are supported, and a selection can span them. cot has mostly been used at a display scale of 1. Other scales are handled in the code, so please report anything that looks off.

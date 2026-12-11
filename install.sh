@@ -77,11 +77,17 @@ case "${OS_ID}" in
     DISTRO="arch"
     DEPENDENCIES="sudo pacman -S --needed grim wl-clipboard gtk4 gtk4-layer-shell"
     TOOLS="grim wl-copy"
+    # Screenshots work without these; `cot record` needs them.
+    RECORDING_DEPENDENCIES="sudo pacman -S --needed wf-recorder libnotify"
+    RECORDING_TOOLS="wf-recorder notify-send"
     ;;
   ubuntu)
     DISTRO="ubuntu-$(os_field VERSION_ID)"
     DEPENDENCIES="sudo apt install xclip libgtk-4-1 libgtk4-layer-shell0"
     TOOLS="xclip"
+    # Recording is Wayland only so far.
+    RECORDING_DEPENDENCIES=""
+    RECORDING_TOOLS=""
     ;;
   *)
     fail "There is no prebuilt release for ${OS_ID:-this system}. Build from source instead."
@@ -150,4 +156,15 @@ if [ "${MISSING}" = "1" ]; then
   echo "Install the remaining dependencies with:"
   echo ""
   echo "  ${DEPENDENCIES}"
+fi
+
+MISSING_RECORDING=0
+for tool in ${RECORDING_TOOLS}; do
+  command -v "${tool}" >/dev/null 2>&1 || MISSING_RECORDING=1
+done
+if [ "${MISSING_RECORDING}" = "1" ]; then
+  echo ""
+  echo "To record the screen with 'cot record', also install:"
+  echo ""
+  echo "  ${RECORDING_DEPENDENCIES}"
 fi

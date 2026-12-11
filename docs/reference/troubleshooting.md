@@ -27,6 +27,16 @@ The tool is not installed or not on your `PATH`:
 sudo pacman -S --needed grim wl-clipboard
 ```
 
+## `recording needs wf-recorder`
+
+`cot record` uses `wf-recorder` to capture the screen. Install it, along with `libnotify` for the notifications:
+
+```bash
+sudo pacman -S --needed wf-recorder libnotify
+```
+
+Without `libnotify`, recording works, but nothing tells you where the video went or why a recording failed.
+
 ## A new feature or shortcut doesn't work
 
 The keybind launches the installed copy, which only changes when you install. From the source folder:

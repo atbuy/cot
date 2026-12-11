@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/atbuy/cot/main/install.sh | sh -s -
 curl -fsSL https://raw.githubusercontent.com/atbuy/cot/main/install.sh | sh -s -- --system
 ```
 
-The script downloads the release for your distribution, verifies its checksum, and installs to `~/.local/bin/cot`, or `/usr/local/bin/cot` with `--system`. If a dependency is missing, it prints the command to install it.
+The script downloads the release for your distribution, verifies its checksum, and installs to `~/.local/bin/cot`, or `/usr/local/bin/cot` with `--system`. If a dependency is missing, it prints the command to install it, and does the same for the packages that screen recording needs.
 
 To update later, run:
 
@@ -42,6 +42,19 @@ sudo pacman -S --needed base-devel git rust grim wl-clipboard gtk4 gtk4-layer-sh
 ```
 
 Window snapping also uses `hyprctl`, which comes with Hyprland.
+
+Screen recording needs two more packages. Screenshots work without them.
+
+| Package       | Why cot needs it                                                 |
+| ------------- | ---------------------------------------------------------------- |
+| `wf-recorder` | Records the screen for `cot record`                              |
+| `libnotify`   | Provides `notify-send`, which shows where a recording was saved  |
+
+```bash
+sudo pacman -S --needed wf-recorder libnotify
+```
+
+Recording sound also needs PipeWire with its PulseAudio support (`pipewire-pulse`), or PulseAudio, which most desktops already have. Recording is not available on X11 yet.
 
 On Ubuntu 26.04 with X11, install these instead. `xclip` does the job of `wl-copy`, and the screen is captured without `grim`:
 
