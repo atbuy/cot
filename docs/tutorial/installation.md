@@ -43,15 +43,16 @@ sudo pacman -S --needed base-devel git rust grim wl-clipboard gtk4 gtk4-layer-sh
 
 Window snapping also uses `hyprctl`, which comes with Hyprland.
 
-Screen recording needs two more packages. Screenshots work without them.
+Screen recording needs a few more packages. Screenshots work without them.
 
-| Package       | Why cot needs it                                                 |
-| ------------- | ---------------------------------------------------------------- |
-| `wf-recorder` | Records the screen for `cot record`                              |
-| `libnotify`   | Provides `notify-send`, which shows where a recording was saved  |
+| Package               | Why cot needs it                                                |
+| --------------------- | --------------------------------------------------------------- |
+| `wf-recorder`         | Records the screen for `cot record`                             |
+| `gpu-screen-recorder` | Keeps the replay buffer for `cot replay`                        |
+| `libnotify`           | Provides `notify-send`, which shows where a recording was saved |
 
 ```bash
-sudo pacman -S --needed wf-recorder libnotify
+sudo pacman -S --needed wf-recorder gpu-screen-recorder libnotify
 ```
 
 Recording sound also needs PipeWire with its PulseAudio support (`pipewire-pulse`), or PulseAudio, which most desktops already have. Recording is not available on X11 yet.

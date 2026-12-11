@@ -77,9 +77,9 @@ case "${OS_ID}" in
     DISTRO="arch"
     DEPENDENCIES="sudo pacman -S --needed grim wl-clipboard gtk4 gtk4-layer-shell"
     TOOLS="grim wl-copy"
-    # Screenshots work without these; `cot record` needs them.
-    RECORDING_DEPENDENCIES="sudo pacman -S --needed wf-recorder libnotify"
-    RECORDING_TOOLS="wf-recorder notify-send"
+    # Screenshots work without these; `cot record` and `cot replay` need them.
+    RECORDING_DEPENDENCIES="sudo pacman -S --needed wf-recorder gpu-screen-recorder libnotify"
+    RECORDING_TOOLS="wf-recorder gpu-screen-recorder notify-send"
     ;;
   ubuntu)
     DISTRO="ubuntu-$(os_field VERSION_ID)"
@@ -164,7 +164,7 @@ for tool in ${RECORDING_TOOLS}; do
 done
 if [ "${MISSING_RECORDING}" = "1" ]; then
   echo ""
-  echo "To record the screen with 'cot record', also install:"
+  echo "To record the screen with 'cot record' and 'cot replay', also install:"
   echo ""
   echo "  ${RECORDING_DEPENDENCIES}"
 fi

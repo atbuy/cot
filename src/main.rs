@@ -12,6 +12,8 @@ mod overlay;
 mod palette;
 #[cfg(target_os = "linux")]
 mod record;
+#[cfg(target_os = "linux")]
+mod replay;
 mod render;
 mod selection;
 mod settings;
@@ -90,9 +92,26 @@ enum Commands {
         output: Option<PathBuf>,
     },
 
+    /// Keep the last minutes of the screen, to save when something happens.
+    ///
+    /// `cot replay` starts the replay buffer, or stops it when it is running.
+    /// `cot replay save` writes what it holds to ~/Videos/Screencasts. Start it
+    /// from your window manager's config, and bind the save to a key. Needs
+    /// gpu-screen-recorder.
+    Replay {
+        #[command(subcommand)]
+        action: Option<ReplayAction>,
+    },
+
     /// Manage this installation of cot
     #[command(name = "self", subcommand)]
     Manage(SelfCommand),
+}
+
+#[derive(Subcommand)]
+enum ReplayAction {
+    /// Save the last minutes the replay buffer holds
+    Save,
 }
 
 #[derive(Subcommand)]
@@ -109,7 +128,19 @@ enum SelfCommand {
 /// press of the keybind doesn't capture the first run's overlay.
 #[cfg(target_os = "linux")]
 fn acquire_instance_lock() -> io::Result<Option<UnixListener>> {
-    match UnixListener::bind_addr(&instance_address()?) {
+    acquire_lock(INSTANCE)
+}
+
+/// The overlay and `cot record` share one lock. The replay buffer has its
+/// own, so screenshots and recordings still work while it runs.
+#[cfg(target_os = "linux")]
+const INSTANCE: &str = "cot";
+#[cfg(target_os = "linux")]
+const REPLAY: &str = "cot-replay";
+
+#[cfg(target_os = "linux")]
+fn acquire_lock(name: &str) -> io::Result<Option<UnixListener>> {
+    match UnixListener::bind_addr(&lock_address(name)?) {
         Ok(listener) => Ok(Some(listener)),
         Err(e) if e.kind() == ErrorKind::AddrInUse => Ok(None),
         Err(e) => Err(e),
@@ -117,9 +148,16 @@ fn acquire_instance_lock() -> io::Result<Option<UnixListener>> {
 }
 
 #[cfg(target_os = "linux")]
-fn instance_address() -> io::Result<SocketAddr> {
+fn lock_address(name: &str) -> io::Result<SocketAddr> {
     let scope = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
-    SocketAddr::from_abstract_name(format!("cot:{scope}"))
+    SocketAddr::from_abstract_name(format!("{name}:{scope}"))
+}
+
+/// Sends a request to the run of cot that holds the lock `name`.
+#[cfg(target_os = "linux")]
+fn send_request(name: &str, request: record::Request) -> io::Result<()> {
+    let mut stream = UnixStream::connect_addr(&lock_address(name)?)?;
+    stream.write_all(request.as_str().as_bytes())
 }
 
 #[cfg(windows)]
@@ -193,12 +231,41 @@ fn record_screen(_output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     Err("recording works only on Wayland so far".into())
 }
 
+#[cfg(windows)]
+fn replay(_action: Option<ReplayAction>) -> Result<(), Box<dyn Error>> {
+    Err("the replay buffer works only on Linux so far".into())
+}
+
+/// Starts or stops the replay buffer, or has it save.
+#[cfg(target_os = "linux")]
+fn replay(action: Option<ReplayAction>) -> Result<(), Box<dyn Error>> {
+    if let Some(ReplayAction::Save) = action {
+        return send_request(REPLAY, record::Request::Save)
+            .map_err(|_| "the replay buffer is not running, so start it with `cot replay`".into());
+    }
+    let Some(lock) = acquire_lock(REPLAY)? else {
+        send_request(REPLAY, record::Request::Stop).map_err(|e| format!("could not stop the replay buffer: {e}"))?;
+        return Ok(());
+    };
+    let config = Config::load();
+    let folder = config
+        .video_folder
+        .ok_or("your home folder is unknown, so set video_folder in the config file")?;
+    let options = replay::Options {
+        monitor: config.replay.monitor,
+        seconds: config.replay.length,
+        audio: config.replay.audio,
+        folder,
+    };
+    replay::run(options, &lock)
+}
+
 /// Selects an area and records it, or stops the recording already running.
 #[cfg(target_os = "linux")]
 fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let Some(lock) = acquire_instance_lock()? else {
         // An open screenshot overlay never answers, so this leaves it alone.
-        UnixStream::connect_addr(&instance_address()?).map_err(|e| format!("could not stop the recording: {e}"))?;
+        send_request(INSTANCE, record::Request::Stop).map_err(|e| format!("could not stop the recording: {e}"))?;
         return Ok(());
     };
     let backend = Backend::detect()?;
@@ -245,6 +312,14 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         Some(Commands::Manage(SelfCommand::Update { force })) => return update::self_update(force),
+        Some(Commands::Replay { action }) => {
+            // Started from a keybind or at login, there is no terminal to show this.
+            #[cfg(target_os = "linux")]
+            let result = replay(action).inspect_err(|e| record::notify("Replay buffer failed", &e.to_string(), true));
+            #[cfg(windows)]
+            let result = replay(action);
+            return result;
+        }
         Some(Commands::Record { output }) => {
             // Started from a keybind, there is no terminal to show this.
             #[cfg(target_os = "linux")]

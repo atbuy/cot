@@ -60,6 +60,28 @@ pub struct Config {
     pub save_folder: Option<PathBuf>,
     /// Where recordings go. `None` under the same condition as `save_folder`.
     pub video_folder: Option<PathBuf>,
+    pub replay: ReplaySettings,
+}
+
+/// How the replay buffer runs. Set in the config file only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplaySettings {
+    /// How much a save keeps, in seconds.
+    pub length: u32,
+    /// Whether it records what plays through the speakers.
+    pub audio: bool,
+    /// A monitor name, or `None` for the one focused when it starts.
+    pub monitor: Option<String>,
+}
+
+impl ReplaySettings {
+    pub const LENGTHS: std::ops::RangeInclusive<i64> = 5..=1800;
+}
+
+impl Default for ReplaySettings {
+    fn default() -> Self {
+        ReplaySettings { length: 120, audio: true, monitor: None }
+    }
 }
 
 #[cfg(windows)]
@@ -116,6 +138,7 @@ impl Config {
             overrides: Overrides::default(),
             save_folder: default_save_folder(home),
             video_folder: default_video_folder(home),
+            replay: ReplaySettings::default(),
         };
         let mut warnings = Vec::new();
         let doc = match text.parse::<DocumentMut>() {
@@ -160,6 +183,18 @@ impl Config {
                 "record_audio" => match item.as_bool() {
                     Some(on) => config.settings.record_audio = on,
                     None => invalid("true or false"),
+                },
+                "replay_length" => match item.as_integer().filter(|n| ReplaySettings::LENGTHS.contains(n)) {
+                    Some(seconds) => config.replay.length = seconds as u32,
+                    None => invalid("a number of seconds from 5 to 1800"),
+                },
+                "replay_audio" => match item.as_bool() {
+                    Some(on) => config.replay.audio = on,
+                    None => invalid("true or false"),
+                },
+                "replay_monitor" => match item.as_str().filter(|name| !name.trim().is_empty()) {
+                    Some(name) => config.replay.monitor = Some(name.trim().to_owned()),
+                    None => invalid("a monitor name, such as \"DP-1\""),
                 },
                 "theme" => {}
                 "colors" => read_colors(item, &mut config.overrides, &mut warnings),
@@ -434,6 +469,23 @@ mod tests {
         assert!(parse(&merged).0.settings.record_audio, "{merged}");
         let merged = Settings::default().merged_into(&merged).unwrap();
         assert!(merged.contains("record_audio = false"), "{merged}");
+    }
+
+    #[test]
+    fn reads_the_replay_settings() {
+        assert_eq!(parse("").0.replay, ReplaySettings::default());
+        let (config, warnings) = parse("replay_length = 300\nreplay_audio = false\nreplay_monitor = \"DP-1\"");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.replay, ReplaySettings { length: 300, audio: false, monitor: Some("DP-1".into()) });
+    }
+
+    #[test]
+    fn a_bad_replay_setting_keeps_its_default() {
+        for text in ["replay_length = 0", "replay_length = 99999", "replay_length = \"2m\"", "replay_audio = 1", "replay_monitor = \" \""] {
+            let (config, warnings) = parse(text);
+            assert_eq!(warnings.len(), 1, "{text}");
+            assert_eq!(config.replay, ReplaySettings::default(), "{text}");
+        }
     }
 
     #[test]

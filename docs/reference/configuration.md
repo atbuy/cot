@@ -66,6 +66,18 @@ Whether `cot record` also records what plays through your speakers, such as a vi
 
 It records the default output as it was when the recording started, and needs PulseAudio or PipeWire with its PulseAudio support (`pipewire-pulse`).
 
+### `replay_length`
+
+How many seconds `cot replay save` keeps, from 5 to 1800. A longer buffer takes more memory. Default: `120`.
+
+### `replay_audio`
+
+Whether the replay buffer records what plays through your speakers. The microphone is never recorded. Default: `true`.
+
+### `replay_monitor`
+
+The monitor the replay buffer records, by name, such as `"DP-1"`. `hyprctl monitors` lists the names. By default it records the monitor that is focused when it starts.
+
 ### `colors`
 
 A table that overrides individual colors of the theme. Each value is written as `"#RRGGBB"`.

@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -130,8 +130,40 @@ pub fn on_one_monitor(area: Rect, monitors: &[Rect]) -> Option<(Rect, bool)> {
     Some((part, part != area))
 }
 
-/// Keeps the last lines wf-recorder writes, to explain why it failed.
-fn keep_tail(stream: impl Read + Send + 'static) -> JoinHandle<VecDeque<String>> {
+/// What another run of cot asks of the one that is recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    Stop,
+    /// Keep what the replay buffer holds.
+    Save,
+}
+
+impl Request {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Request::Stop => "stop",
+            Request::Save => "save",
+        }
+    }
+
+    /// Anything else, an empty message included, means stop.
+    fn parse(text: &str) -> Request {
+        match text.trim() {
+            "save" => Request::Save,
+            _ => Request::Stop,
+        }
+    }
+
+    fn read(mut stream: UnixStream) -> Request {
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+        let mut text = String::new();
+        let _ = (&mut stream).take(16).read_to_string(&mut text);
+        Request::parse(&text)
+    }
+}
+
+/// Keeps the last lines a recorder writes, to explain why it failed.
+pub fn keep_tail(stream: impl Read + Send + 'static) -> JoinHandle<VecDeque<String>> {
     thread::spawn(move || {
         let mut tail = VecDeque::with_capacity(ERROR_LINES);
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -148,8 +180,27 @@ fn keep_tail(stream: impl Read + Send + 'static) -> JoinHandle<VecDeque<String>>
     })
 }
 
-/// Asks wf-recorder to finish the file, as Ctrl+C would.
-fn interrupt(child: &Child) {
+/// Starts a recorder with the usual response to the signals that stop it.
+/// cot may itself have started with SIGINT ignored, as a background job
+/// does, and a child keeps that, so it could never be told to finish.
+pub fn reset_signals(command: &mut Command) -> &mut Command {
+    // SAFETY: the closure runs between fork and exec, and makes only
+    // async-signal-safe calls.
+    unsafe {
+        command.pre_exec(|| {
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+            for signal in [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP, libc::SIGUSR1] {
+                libc::signal(signal, libc::SIG_DFL);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Asks a recorder to finish, as Ctrl+C would.
+pub fn interrupt(child: &Child) {
     // SAFETY: kill has no memory-safety preconditions.
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGINT);
@@ -169,7 +220,7 @@ pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: bool) -> Resu
     if audio {
         command.arg(MEDIA_AUDIO);
     }
-    let mut child = command
+    let mut child = reset_signals(&mut command)
         .args(["-y", "-f"])
         .arg(path)
         // Its own process group, so Ctrl+C in a terminal reaches only cot,
@@ -185,7 +236,7 @@ pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: bool) -> Resu
         })?;
     let tail = keep_tail(child.stderr.take().ok_or("wf-recorder has no stderr")?);
 
-    let status = wait_for_stop(&mut child, lock);
+    let status = supervise(&mut child, lock, "wf-recorder", |_| true, || {});
     if status.is_err() {
         // Otherwise its stderr never closes, and reading the tail never ends.
         let _ = child.kill();
@@ -206,9 +257,17 @@ pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: bool) -> Resu
     Err(format!("wf-recorder {what} ({status}):\n  {reason}").into())
 }
 
-/// Waits for wf-recorder to exit, interrupting it on a stop request. Also
-/// returns whether it was asked to stop.
-fn wait_for_stop(child: &mut Child, lock: &UnixListener) -> Result<(ExitStatus, bool), Box<dyn Error>> {
+/// Waits for a recorder to exit. Each request that comes in on `lock` goes to
+/// `on_request`, and the recorder is interrupted once that returns true, or
+/// once cot gets SIGINT, SIGTERM or SIGHUP. `on_tick` runs about ten times a
+/// second. Also returns whether the recorder was asked to stop.
+pub fn supervise(
+    child: &mut Child,
+    lock: &UnixListener,
+    program: &str,
+    mut on_request: impl FnMut(Request) -> bool,
+    mut on_tick: impl FnMut(),
+) -> Result<(ExitStatus, bool), Box<dyn Error>> {
     lock.set_nonblocking(true)?;
     let context = glib::MainContext::default();
     let _owner = context.acquire()?;
@@ -227,22 +286,23 @@ fn wait_for_stop(child: &mut Child, lock: &UnixListener) -> Result<(ExitStatus, 
     let mut stopped = false;
     let result = loop {
         while context.iteration(false) {}
-        let requested = match lock.accept() {
-            Ok(_) => true,
+        let stop = match lock.accept() {
+            Ok((stream, _)) => on_request(Request::read(stream)),
             Err(e) if e.kind() == ErrorKind::WouldBlock => false,
             Err(e) => {
-                eprintln!("cot: could not take a stop request: {e}");
+                eprintln!("cot: could not take a request: {e}");
                 false
             }
         };
-        if (requested || signalled.take()) && !stopped {
+        if (stop || signalled.take()) && !stopped {
             stopped = true;
             interrupt(child);
         }
+        on_tick();
         match child.try_wait() {
             Ok(Some(status)) => break Ok((status, stopped)),
             Ok(None) => thread::sleep(POLL),
-            Err(e) => break Err(format!("could not wait for wf-recorder: {e}").into()),
+            Err(e) => break Err(format!("could not wait for {program}: {e}").into()),
         }
     };
     for source in sources {
@@ -327,6 +387,16 @@ mod tests {
     fn an_area_off_every_monitor_has_nothing_to_record() {
         let monitors = [Rect { x: 0, y: 0, w: 1920, h: 1080 }];
         assert_eq!(on_one_monitor(Rect { x: 5000, y: 5000, w: 10, h: 10 }, &monitors), None);
+    }
+
+    #[test]
+    fn requests_read_back_as_sent() {
+        for request in [Request::Stop, Request::Save] {
+            assert_eq!(Request::parse(request.as_str()), request);
+        }
+        assert_eq!(Request::parse("save\n"), Request::Save);
+        // Older runs of cot connect without saying anything.
+        assert_eq!(Request::parse(""), Request::Stop);
     }
 
     #[test]

@@ -16,11 +16,13 @@ With no options, cot freezes the screen and opens the overlay.
 
 ## Commands
 
-| Command            | Description                     |
-| ------------------ | ------------------------------- |
-| `cot version`      | Prints version information      |
-| `cot record`       | Records an area of the screen   |
-| `cot self update`  | Updates to the latest release   |
+| Command           | Description                       |
+| ----------------- | --------------------------------- |
+| `cot version`     | Prints version information        |
+| `cot record`      | Records an area of the screen     |
+| `cot replay`      | Starts or stops the replay buffer |
+| `cot replay save` | Saves the last minutes it holds   |
+| `cot self update` | Updates to the latest release     |
 
 `cot self update` downloads the release for your distribution, verifies its checksum, checks that it runs on your system, and then replaces the binary. If you installed system-wide, run it with `sudo`.
 
@@ -44,6 +46,20 @@ Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-20
 - Sound is off until you turn it on with the speaker button, which sets [`record_audio`](configuration.md#record_audio). Only what plays through your speakers is recorded, never the microphone.
 - The toolbar has no annotation tools while recording.
 - A window is recorded as the area it covered when you selected it. Moving the window doesn't move the recording.
+
+## Replay buffer
+
+`cot replay` keeps recording one monitor in the background and holds the last 2 minutes in memory. `cot replay save` writes them to [`video_folder`](configuration.md#video_folder), so you can keep something after it happened. Start it with your session, and bind the save to a key. For Hyprland:
+
+```ini
+exec-once = ~/.local/bin/cot replay
+bind = SUPER, F10, exec, ~/.local/bin/cot replay save
+```
+
+- Running `cot replay` again stops it. Notifications show when it starts and stops, and where each save went.
+- It records the monitor that is focused when it starts, unless [`replay_monitor`](configuration.md#replay_monitor) names one. [`replay_length`](configuration.md#replay_length) sets how much a save keeps, and [`replay_audio`](configuration.md#replay_audio) whether it has sound, which it does by default.
+- Screenshots and `cot record` keep working while it runs.
+- It needs [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/), which captures and encodes on the graphics card, so leaving it on costs little. The buffer is held as compressed video, typically a few hundred megabytes for 2 minutes at 1080p.
 
 ## Examples
 
