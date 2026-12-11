@@ -486,6 +486,7 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
     }
     // Our arguments were already handled by clap; GTK must not see them.
     app.run_with_args::<&str>(&[]);
+    close_windows(&session, &display);
 
     // The window may have closed mid-preview, and the image is drawn next.
     palette::set(session.workspace.borrow().chosen_palette());
@@ -501,6 +502,21 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
         };
         (capture, action)
     }))
+}
+
+/// Takes the overlay off the screen. Quitting the application leaves its
+/// windows up, which went unnoticed while cot exited right after; a
+/// recording starts next, and must not capture them.
+fn close_windows(session: &Session, display: &gdk::Display) {
+    for view in session.views.take() {
+        if let Some(window) = view.root().and_downcast::<gtk::Window>() {
+            window.destroy();
+        }
+    }
+    let context = glib::MainContext::default();
+    while context.iteration(false) {}
+    // Returns once the compositor has handled the unmapping.
+    display.sync();
 }
 
 fn texture_of(image: Image) -> gdk::Texture {

@@ -15,8 +15,10 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use gtk::glib;
+use serde::Deserialize;
 
 use crate::geometry::Rect;
+use crate::windows;
 
 const POLL: Duration = Duration::from_millis(100);
 /// How many of wf-recorder's last lines go into an error message.
@@ -25,6 +27,55 @@ const ERROR_LINES: usize = 6;
 /// The `-g` argument of wf-recorder: `x,y WxH` in the compositor's coordinates.
 fn geometry(area: &Rect) -> String {
     format!("{},{} {}x{}", area.x, area.y, area.w, area.h)
+}
+
+/// One entry of `hyprctl animations`. An entry that is not overridden takes
+/// its values from its parent.
+#[derive(Deserialize)]
+struct Animation {
+    name: String,
+    overridden: bool,
+    enabled: bool,
+    /// In tenths of a second.
+    speed: f64,
+}
+
+/// Where a layer's closing animations take their values from, nearest first.
+const LAYER_CLOSE_CHAINS: [&[&str]; 2] = [
+    &["layersOut", "layers", "global"],
+    &["fadeLayersOut", "fadeLayers", "fade", "global"],
+];
+
+/// How long a closing layer stays on screen, from the first list that
+/// `hyprctl animations -j` prints.
+fn layer_close_time(animations: &[Animation]) -> Duration {
+    let resolve = |chain: &[&str]| {
+        let animation = chain.iter().find_map(|name| {
+            animations.iter().find(|a| a.name == *name && (a.overridden || *name == "global"))
+        })?;
+        (animation.enabled && animation.speed.is_finite() && animation.speed > 0.0)
+            .then(|| Duration::from_secs_f64(animation.speed / 10.0))
+    };
+    LAYER_CLOSE_CHAINS.iter().filter_map(|chain| resolve(chain)).max().unwrap_or_default()
+}
+
+/// How long Hyprland keeps drawing a closed overlay while it animates out,
+/// which a recording started sooner would capture. Zero elsewhere.
+pub fn overlay_fade_time() -> Duration {
+    /// Newer releases answer with `bool`, older ones with `int`.
+    #[derive(Deserialize)]
+    struct Enabled {
+        bool: Option<bool>,
+        int: Option<i64>,
+    }
+    let off = |o: Enabled| o.bool == Some(false) || o.int == Some(0);
+    if windows::query::<Enabled>("getoption animations:enabled").is_ok_and(off) {
+        return Duration::ZERO;
+    }
+    match windows::query::<(Vec<Animation>, serde::de::IgnoredAny)>("animations") {
+        Ok((animations, _)) => layer_close_time(&animations),
+        Err(_) => Duration::ZERO,
+    }
 }
 
 /// The part of `area` on the monitor that holds most of it, and whether
@@ -161,6 +212,45 @@ mod tests {
     fn geometry_is_in_slurp_format() {
         let area = Rect { x: -1440, y: 120, w: 800, h: 600 };
         assert_eq!(geometry(&area), "-1440,120 800x600");
+    }
+
+    fn animation(name: &str, overridden: bool, enabled: bool, speed: f64) -> Animation {
+        Animation { name: name.into(), overridden, enabled, speed }
+    }
+
+    #[test]
+    fn waits_for_the_longer_closing_animation() {
+        let animations = [
+            animation("global", true, true, 10.0),
+            animation("layersOut", true, true, 1.5),
+            animation("fadeLayersOut", true, true, 1.39),
+        ];
+        assert_eq!(layer_close_time(&animations), Duration::from_millis(150));
+    }
+
+    #[test]
+    fn an_animation_not_overridden_takes_its_parents_time() {
+        let animations = [
+            animation("global", true, true, 8.0),
+            animation("layersOut", false, true, 0.0),
+            animation("layers", true, true, 2.0),
+            animation("fadeLayersOut", false, true, 0.0),
+            animation("fadeLayers", false, true, 0.0),
+            animation("fade", false, true, 0.0),
+        ];
+        // fadeLayersOut falls through to global.
+        assert_eq!(layer_close_time(&animations), Duration::from_millis(800));
+    }
+
+    #[test]
+    fn a_disabled_animation_takes_no_time() {
+        let animations = [
+            animation("global", true, true, 10.0),
+            animation("layersOut", true, false, 1.5),
+            animation("fadeLayersOut", true, false, 1.4),
+        ];
+        assert_eq!(layer_close_time(&animations), Duration::ZERO);
+        assert_eq!(layer_close_time(&[]), Duration::ZERO);
     }
 
     #[test]

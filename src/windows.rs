@@ -75,7 +75,8 @@ fn visible_stack(clients: Vec<Client>, monitors: &[Monitor]) -> Vec<Rect> {
         .collect()
 }
 
-fn query<T: DeserializeOwned>(what: &str) -> Result<T, String> {
+/// Asks Hyprland for `what`, as JSON.
+pub fn query<T: DeserializeOwned>(what: &str) -> Result<T, String> {
     let output = Command::new("hyprctl")
         .args([what, "-j"])
         .stderr(Stdio::null())

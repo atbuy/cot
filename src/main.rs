@@ -228,6 +228,8 @@ fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
             path
         }
     };
+    // Two frames more, for the compositor to draw the screen without it.
+    std::thread::sleep(record::overlay_fade_time() + std::time::Duration::from_millis(34));
     record::record(area, &path, &lock)?;
     println!("{}", path.display());
     Ok(())
