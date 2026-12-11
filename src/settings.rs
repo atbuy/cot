@@ -57,6 +57,8 @@ pub struct Config {
     pub save_folder: Option<PathBuf>,
     /// Where recordings go. `None` under the same condition as `save_folder`.
     pub video_folder: Option<PathBuf>,
+    /// Whether recordings include what plays through the speakers.
+    pub record_audio: bool,
 }
 
 #[cfg(windows)]
@@ -113,6 +115,7 @@ impl Config {
             overrides: Overrides::default(),
             save_folder: default_save_folder(home),
             video_folder: default_video_folder(home),
+            record_audio: false,
         };
         let mut warnings = Vec::new();
         let doc = match text.parse::<DocumentMut>() {
@@ -153,6 +156,10 @@ impl Config {
                 "video_folder" => match item.as_str().and_then(|text| expand_folder(text, home)) {
                     Some(folder) => config.video_folder = Some(folder),
                     None => invalid("an absolute path or one starting with ~/"),
+                },
+                "record_audio" => match item.as_bool() {
+                    Some(on) => config.record_audio = on,
+                    None => invalid("true or false"),
                 },
                 "theme" => {}
                 "colors" => read_colors(item, &mut config.overrides, &mut warnings),
@@ -402,6 +409,17 @@ mod tests {
         assert_eq!(Config::parse("", None).0.save_folder, None);
         let (config, _) = Config::parse("save_folder = \"/mnt/shots\"", None);
         assert_eq!(config.save_folder, Some(PathBuf::from("/mnt/shots")));
+    }
+
+    #[test]
+    fn reads_record_audio() {
+        assert!(!parse("").0.record_audio);
+        let (config, warnings) = parse("record_audio = true");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(config.record_audio);
+        let (config, warnings) = parse("record_audio = \"yes\"");
+        assert_eq!(warnings, ["record_audio must be true or false"]);
+        assert!(!config.record_audio);
     }
 
     #[test]

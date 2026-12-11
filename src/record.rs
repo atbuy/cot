@@ -156,14 +156,21 @@ fn interrupt(child: &Child) {
     }
 }
 
+/// What plays through the default output, in PulseAudio's naming, which
+/// PipeWire also understands. Plain `-a` would record the microphone.
+const MEDIA_AUDIO: &str = "--audio=@DEFAULT_MONITOR@";
+
 /// Records `area` to `path` and blocks until the recording ends. It ends when
 /// another process connects to `lock`, or when cot gets SIGINT, SIGTERM or
-/// SIGHUP.
-pub fn record(area: Rect, path: &Path, lock: &UnixListener) -> Result<(), Box<dyn Error>> {
-    let mut child = Command::new("wf-recorder")
-        .arg("-g")
-        .arg(geometry(&area))
-        .args(["-r", FRAME_RATE, "-y", "-f"])
+/// SIGHUP. With `audio`, what plays through the speakers is recorded too.
+pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: bool) -> Result<(), Box<dyn Error>> {
+    let mut command = Command::new("wf-recorder");
+    command.arg("-g").arg(geometry(&area)).args(["-r", FRAME_RATE]);
+    if audio {
+        command.arg(MEDIA_AUDIO);
+    }
+    let mut child = command
+        .args(["-y", "-f"])
         .arg(path)
         // Its own process group, so Ctrl+C in a terminal reaches only cot,
         // which then stops it exactly once.

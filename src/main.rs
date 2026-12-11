@@ -87,6 +87,14 @@ enum Commands {
         /// Write the video to this path instead of the videos folder
         #[arg(short, long, value_name = "PATH")]
         output: Option<PathBuf>,
+
+        /// Record what plays through the speakers, whatever record_audio says
+        #[arg(long, conflicts_with = "no_audio")]
+        audio: bool,
+
+        /// Record no sound, whatever record_audio says
+        #[arg(long)]
+        no_audio: bool,
     },
 
     /// Manage this installation of cot
@@ -188,13 +196,14 @@ fn save_screenshot(png: &[u8], folder: Option<&Path>) -> Result<(), Box<dyn Erro
 }
 
 #[cfg(windows)]
-fn record_screen(_output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
+fn record_screen(_output: Option<PathBuf>, _audio: Option<bool>) -> Result<(), Box<dyn Error>> {
     Err("recording works only on Wayland so far".into())
 }
 
 /// Selects an area and records it, or stops the recording already running.
+/// `audio` overrides the config's record_audio when given.
 #[cfg(target_os = "linux")]
-fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
+fn record_screen(output: Option<PathBuf>, audio: Option<bool>) -> Result<(), Box<dyn Error>> {
     let Some(lock) = acquire_instance_lock()? else {
         // An open screenshot overlay never answers, so this leaves it alone.
         UnixStream::connect_addr(&instance_address()?).map_err(|e| format!("could not stop the recording: {e}"))?;
@@ -232,7 +241,7 @@ fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     };
     let border = border::Border::show(area).inspect_err(|e| eprintln!("cot: could not show the recording border: {e}"));
     record::wait_for_layers();
-    let recorded = record::record(area, &path, &lock);
+    let recorded = record::record(area, &path, &lock, audio.unwrap_or(config.record_audio));
     drop(border);
     recorded?;
     println!("{}", path.display());
@@ -247,12 +256,13 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         Some(Commands::Manage(SelfCommand::Update { force })) => return update::self_update(force),
-        Some(Commands::Record { output }) => {
+        Some(Commands::Record { output, audio, no_audio }) => {
+            let audio = (audio || no_audio).then_some(audio);
             // Started from a keybind, there is no terminal to show this.
             #[cfg(target_os = "linux")]
-            let recorded = record_screen(output).inspect_err(|e| record::notify("Recording failed", &e.to_string(), true));
+            let recorded = record_screen(output, audio).inspect_err(|e| record::notify("Recording failed", &e.to_string(), true));
             #[cfg(windows)]
-            let recorded = record_screen(output);
+            let recorded = record_screen(output, audio);
             return recorded;
         }
         None => {}

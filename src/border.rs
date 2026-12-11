@@ -1,4 +1,4 @@
-//! A red frame around the area being recorded, so it is clear that a
+//! A frame in the theme's selection color around the area being recorded, so it is clear that a
 //! recording is running. It sits just outside the area, which keeps it out of
 //! the video, and lets every click through.
 
@@ -7,12 +7,12 @@ use gtk::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::geometry::Rect;
+use crate::palette;
 
 const WIDTH: i32 = 3;
 /// Space between the frame and the area, so rounding at fractional scales
 /// can't pull a line of the frame into the video.
 const GAP: i32 = 2;
-const COLOR: &str = "#e01b24";
 
 /// The strips that make up the frame around `area`, clipped to `monitor`.
 /// Strips that fall off the monitor are left out, so a frame around a
@@ -56,7 +56,8 @@ impl Border {
         let bounds = geometry(&monitor);
 
         let css = gtk::CssProvider::new();
-        css.load_from_data(&format!("window.cot-border {{ background: {COLOR}; }}"));
+        let color = palette::active().selection;
+        css.load_from_data(&format!("window.cot-border {{ background: #{color:06x}; }}"));
         gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 
         let windows = strips(area, bounds)
