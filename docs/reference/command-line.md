@@ -35,7 +35,7 @@ cot record                      # starts, or stops the recording in progress
 cot record -o ~/Desktop/bug.mp4 # writes there instead of the videos folder
 ```
 
-Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-2026-12-11_14-03-27.mp4`, and cot prints the path when the recording stops. The extension given to `-o` picks the container, such as `.mkv` or `.webm`.
+Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-2026-12-11_14-03-27.mp4`, and cot prints the path when the recording stops. Videos are H.264 at 60 frames per second. The extension given to `-o` picks the container, such as `.mkv` or `.webm`.
 
 - Recording works on Wayland compositors that support wlroots screen capture, such as Hyprland and Sway, and needs [wf-recorder](https://github.com/ammen99/wf-recorder). X11 and Windows are not supported yet.
 - A recording covers one monitor. If the area spans several, only the part on the monitor that holds most of it is recorded.

@@ -21,6 +21,10 @@ use crate::geometry::Rect;
 use crate::windows;
 
 const POLL: Duration = Duration::from_millis(100);
+/// wf-recorder's default is a variable rate, grabbing a frame only when the
+/// screen changes. Players built on GStreamer, such as GNOME Videos, then
+/// stop on the first frame.
+const FRAME_RATE: &str = "60";
 /// How many of wf-recorder's last lines go into an error message.
 const ERROR_LINES: usize = 6;
 
@@ -123,7 +127,7 @@ pub fn record(area: Rect, path: &Path, lock: &UnixListener) -> Result<(), Box<dy
     let mut child = Command::new("wf-recorder")
         .arg("-g")
         .arg(geometry(&area))
-        .args(["-y", "-f"])
+        .args(["-r", FRAME_RATE, "-y", "-f"])
         .arg(path)
         // Its own process group, so Ctrl+C in a terminal reaches only cot,
         // which then stops it exactly once.
