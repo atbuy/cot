@@ -221,6 +221,7 @@ pub struct BarState {
     pub magnifier: bool,
     pub theme: Option<&'static str>,
     pub overrides: Overrides,
+    pub record_audio: bool,
 }
 
 fn fill_rect(cr: &cairo::Context, r: &Rect, hex: u32, alpha: f64) -> Drawn {
@@ -330,6 +331,11 @@ fn trace_icon(cr: &cairo::Context, button: Button) -> Drawn {
             cr.line_to(9.0, 9.0);
             cr.line_to(9.0, 4.0);
         }
+        Button::Audio => trace_speaker(cr, true)?,
+        Button::Record => {
+            cr.arc(0.0, 0.0, 6.5, 0.0, TAU);
+            cr.fill()?;
+        }
         Button::Settings => {
             for (y, knob) in [(-6.0, 3.0), (0.0, -3.0), (6.0, 2.0)] {
                 segment(-9.0, y, 9.0, y);
@@ -340,6 +346,31 @@ fn trace_icon(cr: &cairo::Context, button: Button) -> Drawn {
         }
     }
     cr.stroke()
+}
+
+/// A speaker, with sound waves when `on` and a cross when not.
+fn trace_speaker(cr: &cairo::Context, on: bool) -> Drawn {
+    cr.move_to(-9.0, -3.0);
+    cr.line_to(-5.0, -3.0);
+    cr.line_to(0.0, -8.0);
+    cr.line_to(0.0, 8.0);
+    cr.line_to(-5.0, 3.0);
+    cr.line_to(-9.0, 3.0);
+    cr.close_path();
+    cr.fill()?;
+    if on {
+        for radius in [4.0, 8.0] {
+            cr.new_path();
+            cr.arc(0.5, 0.0, radius, -PI / 4.0, PI / 4.0);
+            cr.stroke()?;
+        }
+    } else {
+        cr.move_to(3.5, -3.5);
+        cr.line_to(9.0, 3.5);
+        cr.move_to(3.5, 3.5);
+        cr.line_to(9.0, -3.5);
+    }
+    Ok(())
 }
 
 /// The font of toolbar text, for measuring it before drawing.
@@ -365,6 +396,7 @@ pub fn draw_toolbar(cr: &cairo::Context, bar: &Toolbar, state: &BarState) -> Dra
         let active = match button {
             Button::Tool(tool) => *tool == state.tool,
             Button::Settings => state.settings_open,
+            Button::Audio => state.record_audio,
             _ => false,
         };
         let enabled = match button {
@@ -383,7 +415,13 @@ pub fn draw_toolbar(cr: &cairo::Context, bar: &Toolbar, state: &BarState) -> Dra
         cr.set_line_cap(cairo::LineCap::Round);
         cr.set_line_join(cairo::LineJoin::Round);
         set_color(cr, if active { palette::active().surface } else { palette::active().text }, if enabled { 1.0 } else { DISABLED_ALPHA });
-        trace_icon(cr, *button)?;
+        match button {
+            Button::Audio => {
+                trace_speaker(cr, state.record_audio)?;
+                cr.stroke()?;
+            }
+            _ => trace_icon(cr, *button)?,
+        }
         cr.restore()?;
     }
     Ok(())

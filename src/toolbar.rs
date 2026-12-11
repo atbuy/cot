@@ -31,7 +31,18 @@ pub enum Button {
     Undo,
     Redo,
     Save,
+    /// Turns recording the speakers on or off.
+    Audio,
+    Record,
     Settings,
+}
+
+/// What the overlay is selecting for, which decides the buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Screenshot,
+    /// A recording drops annotations, so its toolbar has no tools.
+    Record,
 }
 
 impl Button {
@@ -49,12 +60,14 @@ impl Button {
             Button::Undo => "Undo (Ctrl+Z)",
             Button::Redo => "Redo (Ctrl+Y)",
             Button::Save => "Save (Ctrl+S)",
+            Button::Audio => "Record sound from the speakers",
+            Button::Record => "Start recording (Enter)",
             Button::Settings => "Settings",
         }
     }
 }
 
-const GROUPS: [&[Button]; 4] = [
+const SCREENSHOT_GROUPS: &[&[Button]] = &[
     &[
         Button::Tool(Tool::Select),
         Button::Tool(Tool::Arrow),
@@ -71,6 +84,17 @@ const GROUPS: [&[Button]; 4] = [
     &[Button::Undo, Button::Redo],
     &[Button::Save, Button::Settings],
 ];
+
+const RECORD_GROUPS: &[&[Button]] = &[&[Button::Audio], &[Button::Record, Button::Settings]];
+
+impl Mode {
+    fn groups(self) -> &'static [&'static [Button]] {
+        match self {
+            Mode::Screenshot => SCREENSHOT_GROUPS,
+            Mode::Record => RECORD_GROUPS,
+        }
+    }
+}
 
 /// Something clickable, for hover highlighting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,18 +120,19 @@ pub struct SettingsPanel {
 
 /// Places the toolbar on the monitor holding most of the selection: below the
 /// selection if there is room, else above it, else inside its bottom edge.
-pub fn place(selection: &Rect, monitors: &[Rect]) -> Option<Toolbar> {
+pub fn place(selection: &Rect, monitors: &[Rect], mode: Mode) -> Option<Toolbar> {
+    let groups = mode.groups();
     let area = |r: &Rect| i64::from(r.w) * i64::from(r.h);
     let (monitor, part) = monitors
         .iter()
         .filter_map(|m| selection.intersect(m).map(|part| (*m, part)))
         .max_by_key(|(_, part)| area(part))?;
 
-    let buttons_width: i32 = GROUPS
+    let buttons_width: i32 = groups
         .iter()
         .map(|g| g.len() as i32 * BUTTON + (g.len() as i32 - 1) * BUTTON_GAP)
         .sum();
-    let w = 2 * PAD + buttons_width + (GROUPS.len() as i32 - 1) * GROUP_GAP;
+    let w = 2 * PAD + buttons_width + (groups.len() as i32 - 1) * GROUP_GAP;
     let h = 2 * PAD + BUTTON;
 
     let x = (part.x + part.w / 2 - w / 2)
@@ -125,8 +150,8 @@ pub fn place(selection: &Rect, monitors: &[Rect]) -> Option<Toolbar> {
 
     let mut buttons = Vec::new();
     let mut bx = x + PAD;
-    for group in GROUPS {
-        for button in group {
+    for group in groups {
+        for button in *group {
             buttons.push((*button, Rect { x: bx, y: y + PAD, w: BUTTON, h: BUTTON }));
             bx += BUTTON + BUTTON_GAP;
         }
@@ -236,7 +261,7 @@ mod tests {
     #[test]
     fn sits_below_the_selection_when_there_is_room() {
         let sel = rect(1000, 200, 400, 300);
-        let bar = place(&sel, &monitors()).unwrap();
+        let bar = place(&sel, &monitors(), Mode::Screenshot).unwrap();
         assert_eq!(bar.rect.y, 514);
         assert_eq!(bar.rect.x + bar.rect.w / 2, 1200);
     }
@@ -244,34 +269,34 @@ mod tests {
     #[test]
     fn goes_above_when_the_selection_reaches_the_bottom() {
         let sel = rect(1000, 1000, 400, 440);
-        let bar = place(&sel, &monitors()).unwrap();
+        let bar = place(&sel, &monitors(), Mode::Screenshot).unwrap();
         assert!(bar.rect.bottom() < sel.y);
     }
 
     #[test]
     fn goes_inside_for_a_full_monitor() {
         let sel = rect(0, 0, 3440, 1440);
-        let bar = place(&sel, &monitors()).unwrap();
+        let bar = place(&sel, &monitors(), Mode::Screenshot).unwrap();
         assert!(inside(&sel, &bar.rect));
     }
 
     #[test]
     fn stays_on_the_monitor_near_a_side_edge() {
         let sel = rect(3400, 100, 39, 100);
-        let bar = place(&sel, &monitors()).unwrap();
+        let bar = place(&sel, &monitors(), Mode::Screenshot).unwrap();
         assert!(inside(&monitors()[1], &bar.rect));
     }
 
     #[test]
     fn a_spanning_selection_uses_the_monitor_with_most_of_it() {
         let sel = rect(-100, 200, 900, 300);
-        let bar = place(&sel, &monitors()).unwrap();
+        let bar = place(&sel, &monitors(), Mode::Screenshot).unwrap();
         assert!(inside(&monitors()[1], &bar.rect));
     }
 
     #[test]
     fn every_button_is_inside_the_toolbar_and_findable() {
-        let bar = place(&rect(1000, 200, 400, 300), &monitors()).unwrap();
+        let bar = place(&rect(1000, 200, 400, 300), &monitors(), Mode::Screenshot).unwrap();
         assert_eq!(bar.buttons.len(), 13);
         for (button, r) in &bar.buttons {
             assert!(inside(&bar.rect, r));
@@ -280,8 +305,22 @@ mod tests {
     }
 
     #[test]
+    fn recording_has_its_own_buttons() {
+        let bar = place(&rect(1000, 200, 400, 300), &monitors(), Mode::Record).unwrap();
+        let buttons: Vec<Button> = bar.buttons.iter().map(|(b, _)| *b).collect();
+        assert_eq!(buttons, [Button::Audio, Button::Record, Button::Settings]);
+        for (button, r) in &bar.buttons {
+            assert!(inside(&bar.rect, r));
+            assert_eq!(bar.button_at((r.x + 1, r.y + 1)), Some(*button));
+            assert!(!button.label().is_empty());
+        }
+        let panel = bar.panel();
+        assert!(inside(&monitors()[1], &panel.rect));
+    }
+
+    #[test]
     fn every_button_has_a_tooltip_on_the_monitor() {
-        let bar = place(&rect(3400, 100, 39, 100), &monitors()).unwrap();
+        let bar = place(&rect(3400, 100, 39, 100), &monitors(), Mode::Screenshot).unwrap();
         for (button, _) in &bar.buttons {
             assert!(!button.label().is_empty());
             let tip = bar.tooltip_rect(*button, (180, 18), false).unwrap();
@@ -292,14 +331,14 @@ mod tests {
 
     #[test]
     fn tooltip_prefers_above_the_toolbar() {
-        let bar = place(&rect(1000, 200, 400, 300), &monitors()).unwrap();
+        let bar = place(&rect(1000, 200, 400, 300), &monitors(), Mode::Screenshot).unwrap();
         let tip = bar.tooltip_rect(Button::Undo, (80, 18), false).unwrap();
         assert!(tip.bottom() <= bar.rect.y);
     }
 
     #[test]
     fn tooltip_avoids_an_open_settings_panel() {
-        let bar = place(&rect(1000, 200, 400, 300), &monitors()).unwrap();
+        let bar = place(&rect(1000, 200, 400, 300), &monitors(), Mode::Screenshot).unwrap();
         let tip = bar.tooltip_rect(Button::Undo, (80, 18), true).unwrap();
         assert!(tip.y >= bar.rect.bottom());
         assert!(tip.intersect(&bar.panel().rect).is_none());
@@ -307,7 +346,7 @@ mod tests {
 
     #[test]
     fn panel_stays_on_screen_and_finds_its_options() {
-        let bar = place(&rect(0, 0, 3440, 60), &monitors()).unwrap();
+        let bar = place(&rect(0, 0, 3440, 60), &monitors(), Mode::Screenshot).unwrap();
         let panel = bar.panel();
         assert!(inside(&monitors()[1], &panel.rect));
         for (option, _, r) in &panel.options {

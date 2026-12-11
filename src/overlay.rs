@@ -25,7 +25,7 @@ use crate::image::{Effect, Image};
 use crate::palette::{self, Overrides};
 use crate::render::{self, BarState, Capture};
 use crate::settings::Settings;
-use crate::toolbar::Button;
+use crate::toolbar::{Button, Mode};
 #[cfg(windows)]
 use crate::win32;
 use crate::windows;
@@ -324,6 +324,7 @@ mod imp {
                 magnifier: workspace.settings().magnifier,
                 theme: workspace.settings().theme,
                 overrides: workspace.overrides(),
+                record_audio: workspace.settings().record_audio,
             };
             let cr = global_cairo(snapshot, &bar.rect, monitor);
             if let Err(e) = render::draw_toolbar(&cr, &bar, &state) {
@@ -411,8 +412,15 @@ glib::wrapper! {
 }
 
 /// Shows the frozen frame and blocks until the user has chosen. Returns the
-/// region in image pixels, or `None` if they cancelled.
-pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides, backend: Backend) -> Result<Option<(Capture, Action)>, String> {
+/// region in image pixels, with the settings as the user left them, or
+/// `None` if they cancelled.
+pub fn select_region(
+    frame: Rc<Image>,
+    mode: Mode,
+    settings: Settings,
+    overrides: Overrides,
+    backend: Backend,
+) -> Result<Option<(Capture, Action, Settings)>, String> {
     gtk::init().map_err(|e| format!("could not initialize GTK: {e}"))?;
     let display = gdk::Display::default().ok_or("no display")?;
     let monitors: Vec<gdk::Monitor> = display
@@ -450,7 +458,7 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
         bounds,
         effects: RefCell::default(),
         views: RefCell::default(),
-        workspace: RefCell::new(Workspace::new(rects.clone(), windows::on_screen(backend, scale, &bounds), bounds, settings, overrides)),
+        workspace: RefCell::new(Workspace::new(mode, rects.clone(), windows::on_screen(backend, scale, &bounds), bounds, settings, overrides)),
         cursor: Cell::new("crosshair"),
         tooltip_timer: RefCell::new(None),
         result: Cell::new(None),
@@ -500,7 +508,7 @@ pub fn select_region(frame: Rc<Image>, settings: Settings, overrides: Overrides,
             bounds,
             scale: f64::from(frame.width) / f64::from(bounds.w),
         };
-        (capture, action)
+        (capture, action, *session.workspace.borrow().settings())
     }))
 }
 

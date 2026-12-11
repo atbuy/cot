@@ -20,7 +20,6 @@ after_select = "edit"
 magnifier = true
 save_folder = "~/Pictures/Screenshots"
 video_folder = "~/Videos/Screencasts"
-record_audio = false
 
 [colors]
 selection = "#FF8800"
@@ -63,7 +62,7 @@ Where `cot record` puts videos. The same rules apply as for `save_folder`. Defau
 
 ### `record_audio`
 
-Whether `cot record` also records what plays through your speakers, such as a video or a game. The microphone is never recorded. `cot record --audio` and `--no-audio` override this for one recording. Default: `false`.
+Whether `cot record` also records what plays through your speakers, such as a video or a game. The microphone is never recorded. Also set by the speaker button on the recording toolbar. Default: `false`.
 
 It records the default output as it was when the recording started, and needs PulseAudio or PipeWire with its PulseAudio support (`pipewire-pulse`).
 

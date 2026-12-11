@@ -44,6 +44,7 @@ use gtk::glib;
 use crate::backend::Backend;
 use crate::image::Image;
 use crate::settings::Config;
+use crate::toolbar::Mode;
 use crate::workspace::Action;
 
 /// Freezes the screen, then lets you pick what to keep.
@@ -87,14 +88,6 @@ enum Commands {
         /// Write the video to this path instead of the videos folder
         #[arg(short, long, value_name = "PATH")]
         output: Option<PathBuf>,
-
-        /// Record what plays through the speakers, whatever record_audio says
-        #[arg(long, conflicts_with = "no_audio")]
-        audio: bool,
-
-        /// Record no sound, whatever record_audio says
-        #[arg(long)]
-        no_audio: bool,
     },
 
     /// Manage this installation of cot
@@ -196,14 +189,13 @@ fn save_screenshot(png: &[u8], folder: Option<&Path>) -> Result<(), Box<dyn Erro
 }
 
 #[cfg(windows)]
-fn record_screen(_output: Option<PathBuf>, _audio: Option<bool>) -> Result<(), Box<dyn Error>> {
+fn record_screen(_output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     Err("recording works only on Wayland so far".into())
 }
 
 /// Selects an area and records it, or stops the recording already running.
-/// `audio` overrides the config's record_audio when given.
 #[cfg(target_os = "linux")]
-fn record_screen(output: Option<PathBuf>, audio: Option<bool>) -> Result<(), Box<dyn Error>> {
+fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let Some(lock) = acquire_instance_lock()? else {
         // An open screenshot overlay never answers, so this leaves it alone.
         UnixStream::connect_addr(&instance_address()?).map_err(|e| format!("could not stop the recording: {e}"))?;
@@ -216,12 +208,9 @@ fn record_screen(output: Option<PathBuf>, audio: Option<bool>) -> Result<(), Box
     let frame = Rc::new(Image::capture(backend, false)?);
     let config = Config::load();
     palette::set(config.palette);
-    let Some((capture, _)) = overlay::select_region(frame, config.settings, config.overrides, backend)? else {
+    let Some((capture, _, settings)) = overlay::select_region(frame, Mode::Record, config.settings, config.overrides, backend)? else {
         return Ok(());
     };
-    if !capture.shapes.is_empty() {
-        eprintln!("cot: annotations are not recorded yet, so they were left out");
-    }
 
     let (area, cut) = record::on_one_monitor(capture.selection, &capture.monitors).ok_or("the selected area is on no monitor")?;
     if cut {
@@ -241,7 +230,7 @@ fn record_screen(output: Option<PathBuf>, audio: Option<bool>) -> Result<(), Box
     };
     let border = border::Border::show(area).inspect_err(|e| eprintln!("cot: could not show the recording border: {e}"));
     record::wait_for_layers();
-    let recorded = record::record(area, &path, &lock, audio.unwrap_or(config.record_audio));
+    let recorded = record::record(area, &path, &lock, settings.record_audio);
     drop(border);
     recorded?;
     println!("{}", path.display());
@@ -256,13 +245,12 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         Some(Commands::Manage(SelfCommand::Update { force })) => return update::self_update(force),
-        Some(Commands::Record { output, audio, no_audio }) => {
-            let audio = (audio || no_audio).then_some(audio);
+        Some(Commands::Record { output }) => {
             // Started from a keybind, there is no terminal to show this.
             #[cfg(target_os = "linux")]
-            let recorded = record_screen(output, audio).inspect_err(|e| record::notify("Recording failed", &e.to_string(), true));
+            let recorded = record_screen(output).inspect_err(|e| record::notify("Recording failed", &e.to_string(), true));
             #[cfg(windows)]
-            let recorded = record_screen(output, audio);
+            let recorded = record_screen(output);
             return recorded;
         }
         None => {}
@@ -282,7 +270,7 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
     let result = if args.full {
         frame
     } else {
-        let Some((capture, chosen)) = overlay::select_region(frame.clone(), config.settings, config.overrides, backend)? else {
+        let Some((capture, chosen, _)) = overlay::select_region(frame.clone(), Mode::Screenshot, config.settings, config.overrides, backend)? else {
             return Ok(());
         };
         action = chosen;

@@ -7,7 +7,7 @@ use crate::magnifier::Magnifier;
 use crate::palette::{self, Overrides, Palette};
 use crate::selection::Selector;
 use crate::settings::{AfterSelect, Settings};
-use crate::toolbar::{self, Button, Hover, Toolbar};
+use crate::toolbar::{self, Button, Hover, Mode, Toolbar};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -38,6 +38,7 @@ pub enum Key {
 }
 
 pub struct Workspace {
+    mode: Mode,
     selector: Selector,
     editor: Editor,
     settings: Settings,
@@ -52,8 +53,9 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(monitors: Vec<Rect>, windows: Vec<Rect>, bounds: Rect, settings: Settings, overrides: Overrides) -> Self {
+    pub fn new(mode: Mode, monitors: Vec<Rect>, windows: Vec<Rect>, bounds: Rect, settings: Settings, overrides: Overrides) -> Self {
         Workspace {
+            mode,
             selector: Selector::new(monitors.clone(), windows, bounds),
             editor: Editor::new(),
             settings,
@@ -168,7 +170,7 @@ impl Workspace {
         if !self.selector.shows_handles() {
             return None;
         }
-        toolbar::place(&self.selector.selection()?, &self.monitors)
+        toolbar::place(&self.selector.selection()?, &self.monitors, self.mode)
     }
 
     fn hover_at(&self, p: (i32, i32)) -> Option<Hover> {
@@ -227,6 +229,14 @@ impl Workspace {
             Button::Undo => self.editor.undo(),
             Button::Redo => self.editor.redo(),
             Button::Save => return self.save(),
+            Button::Audio => {
+                self.settings.record_audio = !self.settings.record_audio;
+                return Outcome::SaveSettings;
+            }
+            Button::Record => {
+                self.editor.commit();
+                return Outcome::Finish(self.selector.confirmed());
+            }
             Button::Settings => self.settings_open = !self.settings_open,
         }
         Outcome::Continue
@@ -363,7 +373,7 @@ mod tests {
             Rect { x: 3440, y: 0, w: 1920, h: 1080 },
         ];
         let bounds = Rect { x: -1440, y: 0, w: 6800, h: 2560 };
-        Workspace::new(monitors, vec![WINDOW], bounds, settings, overrides)
+        Workspace::new(Mode::Screenshot, monitors, vec![WINDOW], bounds, settings, overrides)
     }
 
     fn drag(ws: &mut Workspace, from: (i32, i32), to: (i32, i32), shift: bool) -> Outcome {
@@ -381,6 +391,29 @@ mod tests {
         let mut ws = empty_with(Settings::default(), overrides);
         drag(&mut ws, (100, 200), (400, 500), false);
         ws
+    }
+
+    fn selected_for_recording(settings: Settings) -> Workspace {
+        let mut ws = empty(settings);
+        ws.mode = Mode::Record;
+        drag(&mut ws, (100, 200), (400, 500), false);
+        ws
+    }
+
+    #[test]
+    fn the_sound_button_toggles_and_saves() {
+        let mut ws = selected_for_recording(Settings::default());
+        assert_eq!(click_button(&mut ws, Button::Audio), Outcome::SaveSettings);
+        assert!(ws.settings().record_audio);
+        assert_eq!(click_button(&mut ws, Button::Audio), Outcome::SaveSettings);
+        assert!(!ws.settings().record_audio);
+        assert_eq!(ws.selection(), Some(SELECTION));
+    }
+
+    #[test]
+    fn the_record_button_starts_with_the_selection() {
+        let mut ws = selected_for_recording(Settings::default());
+        assert_eq!(click_button(&mut ws, Button::Record), Outcome::Finish(SELECTION));
     }
 
     fn click_button(ws: &mut Workspace, button: Button) -> Outcome {

@@ -34,6 +34,8 @@ pub struct Settings {
     pub magnifier: bool,
     /// `None` if the file names no valid theme, which saving then leaves alone.
     pub theme: Option<&'static str>,
+    /// Whether recordings include what plays through the speakers.
+    pub record_audio: bool,
 }
 
 impl Default for Settings {
@@ -42,6 +44,7 @@ impl Default for Settings {
             after_select: AfterSelect::default(),
             magnifier: true,
             theme: None,
+            record_audio: false,
         }
     }
 }
@@ -57,8 +60,6 @@ pub struct Config {
     pub save_folder: Option<PathBuf>,
     /// Where recordings go. `None` under the same condition as `save_folder`.
     pub video_folder: Option<PathBuf>,
-    /// Whether recordings include what plays through the speakers.
-    pub record_audio: bool,
 }
 
 #[cfg(windows)]
@@ -115,7 +116,6 @@ impl Config {
             overrides: Overrides::default(),
             save_folder: default_save_folder(home),
             video_folder: default_video_folder(home),
-            record_audio: false,
         };
         let mut warnings = Vec::new();
         let doc = match text.parse::<DocumentMut>() {
@@ -158,7 +158,7 @@ impl Config {
                     None => invalid("an absolute path or one starting with ~/"),
                 },
                 "record_audio" => match item.as_bool() {
-                    Some(on) => config.record_audio = on,
+                    Some(on) => config.settings.record_audio = on,
                     None => invalid("true or false"),
                 },
                 "theme" => {}
@@ -225,6 +225,10 @@ impl Settings {
         if let Some(theme) = self.theme {
             set_value(&mut doc, "theme", theme);
         }
+        // Left out until it matters, as most people only take screenshots.
+        if self.record_audio || doc.contains_key("record_audio") {
+            set_value(&mut doc, "record_audio", self.record_audio);
+        }
         Ok(doc.to_string())
     }
 
@@ -285,7 +289,7 @@ mod tests {
             "##,
         );
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(config.settings, Settings { after_select: AfterSelect::Instant, magnifier: false, theme: None });
+        assert_eq!(config.settings, Settings { after_select: AfterSelect::Instant, magnifier: false, ..Settings::default() });
         assert_eq!(config.save_folder, home().map(|home| home.join("shots")));
         assert_eq!(
             config.palette,
@@ -413,13 +417,23 @@ mod tests {
 
     #[test]
     fn reads_record_audio() {
-        assert!(!parse("").0.record_audio);
+        assert!(!parse("").0.settings.record_audio);
         let (config, warnings) = parse("record_audio = true");
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert!(config.record_audio);
+        assert!(config.settings.record_audio);
         let (config, warnings) = parse("record_audio = \"yes\"");
         assert_eq!(warnings, ["record_audio must be true or false"]);
-        assert!(!config.record_audio);
+        assert!(!config.settings.record_audio);
+    }
+
+    #[test]
+    fn saves_record_audio_only_once_it_matters() {
+        assert!(!Settings::default().merged_into("").unwrap().contains("record_audio"));
+        let on = Settings { record_audio: true, ..Settings::default() };
+        let merged = on.merged_into("").unwrap();
+        assert!(parse(&merged).0.settings.record_audio, "{merged}");
+        let merged = Settings::default().merged_into(&merged).unwrap();
+        assert!(merged.contains("record_audio = false"), "{merged}");
     }
 
     #[test]
@@ -447,7 +461,7 @@ mod tests {
     fn saved_settings_round_trip() {
         for after_select in [AfterSelect::Edit, AfterSelect::Instant] {
             for magnifier in [true, false] {
-                let settings = Settings { after_select, magnifier, theme: Some("ultraviolet") };
+                let settings = Settings { after_select, magnifier, theme: Some("ultraviolet"), record_audio: magnifier };
                 let text = settings.merged_into("").unwrap();
                 assert_eq!(parse(&text).0.settings, settings);
             }
@@ -457,7 +471,7 @@ mod tests {
     #[test]
     fn saving_keeps_comments_and_other_settings() {
         let original = "# my screenshots\nmagnifier = true # keep this on\nsave_folder = \"~/shots\"\n\n[colors]\n# brand red\nselection = \"#112233\"\n";
-        let settings = Settings { after_select: AfterSelect::Instant, magnifier: false, theme: None };
+        let settings = Settings { after_select: AfterSelect::Instant, magnifier: false, ..Settings::default() };
         let merged = settings.merged_into(original).unwrap();
         assert!(merged.contains("# my screenshots"));
         assert!(merged.contains("magnifier = false # keep this on"), "{merged}");

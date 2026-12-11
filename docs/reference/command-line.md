@@ -28,12 +28,11 @@ A copy built from source won't update itself, so use `git pull && make install` 
 
 ## Recording
 
-`cot record` opens the same overlay. Select an area, a window or a monitor and press ++enter++, and recording starts as soon as the overlay closes. Run `cot record` again to stop, which is easiest from a keybind of its own:
+`cot record` opens the same overlay. Select an area, a window or a monitor and press ++enter++ or the record button, and recording starts as soon as the overlay closes. The speaker button beside it turns sound on or off, and cot remembers the choice for the next recording. Run `cot record` again to stop, which is easiest from a keybind of its own:
 
 ```bash
 cot record                      # starts, or stops the recording in progress
 cot record -o ~/Desktop/bug.mp4 # writes there instead of the videos folder
-cot record --audio              # with sound, whatever record_audio says
 ```
 
 While it records, a frame in the theme's selection color surrounds the area. It sits just outside the area, so it isn't in the video, and clicks pass through it. Recording a whole monitor leaves no room for it, so there is no frame then.
@@ -42,8 +41,8 @@ Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-20
 
 - Recording works on Wayland compositors that support wlroots screen capture, such as Hyprland and Sway, and needs [wf-recorder](https://github.com/ammen99/wf-recorder). X11 and Windows are not supported yet.
 - A recording covers one monitor. If the area spans several, only the part on the monitor that holds most of it is recorded.
-- Sound is off unless [`record_audio`](configuration.md#record_audio) is on or you pass `--audio`. `--no-audio` turns it off for one recording. Only what plays through your speakers is recorded, never the microphone.
-- Annotations drawn in the overlay are left out.
+- Sound is off until you turn it on with the speaker button, which sets [`record_audio`](configuration.md#record_audio). Only what plays through your speakers is recorded, never the microphone.
+- The toolbar has no annotation tools while recording.
 - A window is recorded as the area it covered when you selected it. Moving the window doesn't move the recording.
 
 ## Examples
