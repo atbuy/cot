@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::rc::Rc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::glib;
 use serde::Deserialize;
@@ -44,15 +44,18 @@ struct Animation {
     speed: f64,
 }
 
-/// Where a layer's closing animations take their values from, nearest first.
-const LAYER_CLOSE_CHAINS: [&[&str]; 2] = [
+/// Where the animations of a layer that opens or closes take their values
+/// from, nearest first.
+const LAYER_CHAINS: [&[&str]; 4] = [
     &["layersOut", "layers", "global"],
     &["fadeLayersOut", "fadeLayers", "fade", "global"],
+    &["layersIn", "layers", "global"],
+    &["fadeLayersIn", "fadeLayers", "fade", "global"],
 ];
 
-/// How long a closing layer stays on screen, from the first list that
+/// How long the longest of these animations runs, from the first list that
 /// `hyprctl animations -j` prints.
-fn layer_close_time(animations: &[Animation]) -> Duration {
+fn layer_animation_time(animations: &[Animation]) -> Duration {
     let resolve = |chain: &[&str]| {
         let animation = chain.iter().find_map(|name| {
             animations.iter().find(|a| a.name == *name && (a.overridden || *name == "global"))
@@ -60,12 +63,13 @@ fn layer_close_time(animations: &[Animation]) -> Duration {
         (animation.enabled && animation.speed.is_finite() && animation.speed > 0.0)
             .then(|| Duration::from_secs_f64(animation.speed / 10.0))
     };
-    LAYER_CLOSE_CHAINS.iter().filter_map(|chain| resolve(chain)).max().unwrap_or_default()
+    LAYER_CHAINS.iter().filter_map(|chain| resolve(chain)).max().unwrap_or_default()
 }
 
-/// How long Hyprland keeps drawing a closed overlay while it animates out,
-/// which a recording started sooner would capture. Zero elsewhere.
-pub fn overlay_fade_time() -> Duration {
+/// How long Hyprland keeps animating the overlay out and the border in. A
+/// recording started sooner would capture the overlay, and perhaps the
+/// border sliding across the area. Zero elsewhere.
+fn layer_settle_time() -> Duration {
     /// Newer releases answer with `bool`, older ones with `int`.
     #[derive(Deserialize)]
     struct Enabled {
@@ -77,8 +81,40 @@ pub fn overlay_fade_time() -> Duration {
         return Duration::ZERO;
     }
     match windows::query::<(Vec<Animation>, serde::de::IgnoredAny)>("animations") {
-        Ok((animations, _)) => layer_close_time(&animations),
+        Ok((animations, _)) => layer_animation_time(&animations),
         Err(_) => Duration::ZERO,
+    }
+}
+
+/// Runs GTK until the screen has settled, so the border is drawn and no
+/// animation is left to record.
+pub fn wait_for_layers() {
+    // Two frames more, for the compositor to draw the result.
+    let deadline = Instant::now() + layer_settle_time() + Duration::from_millis(34);
+    let context = glib::MainContext::default();
+    loop {
+        while context.iteration(false) {}
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Shows a desktop notification, if a notification tool is installed.
+pub fn notify(summary: &str, body: &str, failed: bool) {
+    let status = Command::new("notify-send")
+        .args(["--app-name=cot", "--icon=media-record"])
+        .args(["--urgency", if failed { "critical" } else { "normal" }])
+        .arg(summary)
+        .arg(body)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if let Err(e) = status {
+        if e.kind() != ErrorKind::NotFound {
+            eprintln!("cot: could not show a notification: {e}");
+        }
     }
 }
 
@@ -223,13 +259,15 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_the_longer_closing_animation() {
+    fn waits_for_the_longest_layer_animation() {
         let animations = [
             animation("global", true, true, 10.0),
             animation("layersOut", true, true, 1.5),
             animation("fadeLayersOut", true, true, 1.39),
+            animation("layersIn", true, true, 4.0),
+            animation("fadeLayersIn", true, true, 1.79),
         ];
-        assert_eq!(layer_close_time(&animations), Duration::from_millis(150));
+        assert_eq!(layer_animation_time(&animations), Duration::from_millis(400));
     }
 
     #[test]
@@ -241,9 +279,11 @@ mod tests {
             animation("fadeLayersOut", false, true, 0.0),
             animation("fadeLayers", false, true, 0.0),
             animation("fade", false, true, 0.0),
+            animation("layersIn", true, true, 1.0),
+            animation("fadeLayersIn", true, true, 1.0),
         ];
         // fadeLayersOut falls through to global.
-        assert_eq!(layer_close_time(&animations), Duration::from_millis(800));
+        assert_eq!(layer_animation_time(&animations), Duration::from_millis(800));
     }
 
     #[test]
@@ -252,9 +292,11 @@ mod tests {
             animation("global", true, true, 10.0),
             animation("layersOut", true, false, 1.5),
             animation("fadeLayersOut", true, false, 1.4),
+            animation("layersIn", true, false, 4.0),
+            animation("fadeLayersIn", true, false, 1.8),
         ];
-        assert_eq!(layer_close_time(&animations), Duration::ZERO);
-        assert_eq!(layer_close_time(&[]), Duration::ZERO);
+        assert_eq!(layer_animation_time(&animations), Duration::ZERO);
+        assert_eq!(layer_animation_time(&[]), Duration::ZERO);
     }
 
     #[test]

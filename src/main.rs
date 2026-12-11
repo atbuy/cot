@@ -2,6 +2,8 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod backend;
+#[cfg(target_os = "linux")]
+mod border;
 mod editor;
 mod geometry;
 mod image;
@@ -228,10 +230,13 @@ fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
             path
         }
     };
-    // Two frames more, for the compositor to draw the screen without it.
-    std::thread::sleep(record::overlay_fade_time() + std::time::Duration::from_millis(34));
-    record::record(area, &path, &lock)?;
+    let border = border::Border::show(area).inspect_err(|e| eprintln!("cot: could not show the recording border: {e}"));
+    record::wait_for_layers();
+    let recorded = record::record(area, &path, &lock);
+    drop(border);
+    recorded?;
     println!("{}", path.display());
+    record::notify("Recording saved", &path.display().to_string(), false);
     Ok(())
 }
 
@@ -242,7 +247,14 @@ fn run(args: Args) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         Some(Commands::Manage(SelfCommand::Update { force })) => return update::self_update(force),
-        Some(Commands::Record { output }) => return record_screen(output),
+        Some(Commands::Record { output }) => {
+            // Started from a keybind, there is no terminal to show this.
+            #[cfg(target_os = "linux")]
+            let recorded = record_screen(output).inspect_err(|e| record::notify("Recording failed", &e.to_string(), true));
+            #[cfg(windows)]
+            let recorded = record_screen(output);
+            return recorded;
+        }
         None => {}
     }
 

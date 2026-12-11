@@ -35,7 +35,9 @@ cot record                      # starts, or stops the recording in progress
 cot record -o ~/Desktop/bug.mp4 # writes there instead of the videos folder
 ```
 
-Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-2026-12-11_14-03-27.mp4`, and cot prints the path when the recording stops. Videos are H.264 at 60 frames per second. The extension given to `-o` picks the container, such as `.mkv` or `.webm`.
+While it records, a red frame surrounds the area. It sits just outside the area, so it isn't in the video, and clicks pass through it. Recording a whole monitor leaves no room for it, so there is no frame then.
+
+Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-2026-12-11_14-03-27.mp4`, and cot prints the path and shows a notification when the recording stops. Errors also show up as notifications, since a keybind has no terminal to print them to. Notifications need `notify-send`, from libnotify. Videos are H.264 at 60 frames per second. The extension given to `-o` picks the container, such as `.mkv` or `.webm`.
 
 - Recording works on Wayland compositors that support wlroots screen capture, such as Hyprland and Sway, and needs [wf-recorder](https://github.com/ammen99/wf-recorder). X11 and Windows are not supported yet.
 - A recording covers one monitor. If the area spans several, only the part on the monitor that holds most of it is recorded.
