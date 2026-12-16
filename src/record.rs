@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::error::Error;
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Read};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -211,10 +211,26 @@ pub fn interrupt(child: &Child) {
 /// PipeWire also understands. Plain `-a` would record the microphone.
 const MEDIA_AUDIO: &str = "--audio=@DEFAULT_MONITOR@";
 
+/// Drops the requests already waiting on `lock`. Pressing the keybind again
+/// while the overlay is open leaves one there, and it would stop the
+/// recording as soon as it starts.
+fn discard_requests(lock: &UnixListener) -> io::Result<()> {
+    lock.set_nonblocking(true)?;
+    loop {
+        match lock.accept() {
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Records `area` to `path` and blocks until the recording ends. It ends when
 /// another process connects to `lock`, or when cot gets SIGINT, SIGTERM or
 /// SIGHUP. With `audio`, what plays through the speakers is recorded too.
 pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: bool) -> Result<(), Box<dyn Error>> {
+    discard_requests(lock)?;
     let mut command = Command::new("wf-recorder");
     command.arg("-g").arg(geometry(&area)).args(["-r", FRAME_RATE]);
     if audio {
@@ -313,7 +329,27 @@ pub fn supervise(
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::SocketAddr;
+
     use super::*;
+
+    #[test]
+    fn only_requests_from_before_the_recording_are_discarded() {
+        let address = SocketAddr::from_abstract_name(format!("cot-test-{}-discard", std::process::id())).unwrap();
+        let lock = UnixListener::bind_addr(&address).unwrap();
+        let send = |request: Request| {
+            UnixStream::connect_addr(&address).unwrap().write_all(request.as_str().as_bytes()).unwrap();
+        };
+        send(Request::Stop);
+        send(Request::Stop);
+        discard_requests(&lock).unwrap();
+        assert_eq!(lock.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+
+        send(Request::Save);
+        assert_eq!(Request::read(lock.accept().unwrap().0), Request::Save);
+    }
 
     #[test]
     fn geometry_is_in_slurp_format() {

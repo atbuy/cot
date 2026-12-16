@@ -264,7 +264,8 @@ fn replay(action: Option<ReplayAction>) -> Result<(), Box<dyn Error>> {
 #[cfg(target_os = "linux")]
 fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let Some(lock) = acquire_instance_lock()? else {
-        // An open screenshot overlay never answers, so this leaves it alone.
+        // An open overlay never answers, and a recording drops what came in
+        // before it started, so this leaves the overlay alone.
         send_request(INSTANCE, record::Request::Stop).map_err(|e| format!("could not stop the recording: {e}"))?;
         return Ok(());
     };
