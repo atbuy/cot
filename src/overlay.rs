@@ -325,6 +325,7 @@ mod imp {
                 theme: workspace.settings().theme,
                 overrides: workspace.overrides(),
                 record_audio: workspace.settings().record_audio,
+                record_microphone: workspace.settings().record_microphone,
             };
             let cr = global_cairo(snapshot, &bar.rect, monitor);
             if let Err(e) = render::draw_toolbar(&cr, &bar, &state) {

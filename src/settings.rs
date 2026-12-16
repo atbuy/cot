@@ -36,6 +36,8 @@ pub struct Settings {
     pub theme: Option<&'static str>,
     /// Whether recordings include what plays through the speakers.
     pub record_audio: bool,
+    /// Whether recordings include the microphone.
+    pub record_microphone: bool,
 }
 
 impl Default for Settings {
@@ -45,6 +47,7 @@ impl Default for Settings {
             magnifier: true,
             theme: None,
             record_audio: false,
+            record_microphone: false,
         }
     }
 }
@@ -184,6 +187,10 @@ impl Config {
                     Some(on) => config.settings.record_audio = on,
                     None => invalid("true or false"),
                 },
+                "record_microphone" => match item.as_bool() {
+                    Some(on) => config.settings.record_microphone = on,
+                    None => invalid("true or false"),
+                },
                 "replay_length" => match item.as_integer().filter(|n| ReplaySettings::LENGTHS.contains(n)) {
                     Some(seconds) => config.replay.length = seconds as u32,
                     None => invalid("a number of seconds from 5 to 1800"),
@@ -261,8 +268,10 @@ impl Settings {
             set_value(&mut doc, "theme", theme);
         }
         // Left out until it matters, as most people only take screenshots.
-        if self.record_audio || doc.contains_key("record_audio") {
-            set_value(&mut doc, "record_audio", self.record_audio);
+        for (key, on) in [("record_audio", self.record_audio), ("record_microphone", self.record_microphone)] {
+            if on || doc.contains_key(key) {
+                set_value(&mut doc, key, on);
+            }
         }
         Ok(doc.to_string())
     }
@@ -472,6 +481,19 @@ mod tests {
     }
 
     #[test]
+    fn the_microphone_is_off_until_turned_on() {
+        assert!(!parse("").0.settings.record_microphone);
+        assert!(!parse("record_audio = true").0.settings.record_microphone);
+        assert!(!Settings::default().merged_into("").unwrap().contains("record_microphone"));
+        let (config, warnings) = parse("record_microphone = true");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(config.settings.record_microphone);
+        let (config, warnings) = parse("record_microphone = 1");
+        assert_eq!(warnings, ["record_microphone must be true or false"]);
+        assert!(!config.settings.record_microphone);
+    }
+
+    #[test]
     fn reads_the_replay_settings() {
         assert_eq!(parse("").0.replay, ReplaySettings::default());
         let (config, warnings) = parse("replay_length = 300\nreplay_audio = false\nreplay_monitor = \"DP-1\"");
@@ -513,7 +535,7 @@ mod tests {
     fn saved_settings_round_trip() {
         for after_select in [AfterSelect::Edit, AfterSelect::Instant] {
             for magnifier in [true, false] {
-                let settings = Settings { after_select, magnifier, theme: Some("ultraviolet"), record_audio: magnifier };
+                let settings = Settings { after_select, magnifier, theme: Some("ultraviolet"), record_audio: magnifier, record_microphone: !magnifier };
                 let text = settings.merged_into("").unwrap();
                 assert_eq!(parse(&text).0.settings, settings);
             }

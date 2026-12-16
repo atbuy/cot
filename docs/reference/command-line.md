@@ -30,7 +30,7 @@ A copy built from source won't update itself, so use `git pull && make install` 
 
 ## Recording
 
-`cot record` opens the same overlay. Select an area, a window or a monitor and press ++enter++ or the record button, and recording starts as soon as the overlay closes. The speaker button beside it turns sound on or off, and cot remembers the choice for the next recording. Run `cot record` again to stop, which is easiest from a keybind of its own:
+`cot record` opens the same overlay. Select an area, a window or a monitor and press ++enter++ or the record button, and recording starts as soon as the overlay closes. The speaker and microphone buttons beside it choose what sound to record, and cot remembers the choice for the next recording. Run `cot record` again to stop, which is easiest from a keybind of its own:
 
 ```bash
 cot record                      # starts, or stops the recording in progress
@@ -43,7 +43,8 @@ Videos go to [`video_folder`](configuration.md#video_folder), named like `cot-20
 
 - Recording works on Wayland compositors that support wlroots screen capture, such as Hyprland and Sway, and needs [wf-recorder](https://github.com/ammen99/wf-recorder). X11 and Windows are not supported yet.
 - A recording covers one monitor. If the area spans several, only the part on the monitor that holds most of it is recorded.
-- Sound is off until you turn it on with the speaker button, which sets [`record_audio`](configuration.md#record_audio). Only what plays through your speakers is recorded, never the microphone.
+- Sound is off until you turn it on. The speaker button records what plays through your speakers and sets [`record_audio`](configuration.md#record_audio). The microphone button records your default microphone and sets [`record_microphone`](configuration.md#record_microphone).
+- With both on, they are mixed into one track. Without headphones, the microphone also picks up what the speakers play, which can sound like an echo.
 - The toolbar has no annotation tools while recording.
 - A window is recorded as the area it covered when you selected it. Moving the window doesn't move the recording.
 

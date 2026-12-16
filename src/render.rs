@@ -222,6 +222,7 @@ pub struct BarState {
     pub theme: Option<&'static str>,
     pub overrides: Overrides,
     pub record_audio: bool,
+    pub record_microphone: bool,
 }
 
 fn fill_rect(cr: &cairo::Context, r: &Rect, hex: u32, alpha: f64) -> Drawn {
@@ -332,6 +333,7 @@ fn trace_icon(cr: &cairo::Context, button: Button) -> Drawn {
             cr.line_to(9.0, 4.0);
         }
         Button::Audio => trace_speaker(cr, true)?,
+        Button::Microphone => trace_microphone(cr, true)?,
         Button::Record => {
             cr.arc(0.0, 0.0, 6.5, 0.0, TAU);
             cr.fill()?;
@@ -373,6 +375,29 @@ fn trace_speaker(cr: &cairo::Context, on: bool) -> Drawn {
     Ok(())
 }
 
+/// A microphone on its stand, filled when `on` and crossed out when not.
+fn trace_microphone(cr: &cairo::Context, on: bool) -> Drawn {
+    cr.new_path();
+    cr.arc(0.0, -5.5, 3.0, PI, TAU);
+    cr.arc(0.0, 0.0, 3.0, 0.0, PI);
+    cr.close_path();
+    if on {
+        cr.fill_preserve()?;
+    }
+    cr.stroke()?;
+    cr.arc(0.0, 0.0, 6.5, 0.0, PI);
+    cr.stroke()?;
+    cr.move_to(0.0, 6.5);
+    cr.line_to(0.0, 9.5);
+    cr.move_to(-4.0, 9.5);
+    cr.line_to(4.0, 9.5);
+    if !on {
+        cr.move_to(-9.0, -8.5);
+        cr.line_to(9.0, 8.5);
+    }
+    Ok(())
+}
+
 /// The font of toolbar text, for measuring it before drawing.
 pub fn label_font() -> pango::FontDescription {
     font(LABEL_SIZE, false)
@@ -397,6 +422,7 @@ pub fn draw_toolbar(cr: &cairo::Context, bar: &Toolbar, state: &BarState) -> Dra
             Button::Tool(tool) => *tool == state.tool,
             Button::Settings => state.settings_open,
             Button::Audio => state.record_audio,
+            Button::Microphone => state.record_microphone,
             _ => false,
         };
         let enabled = match button {
@@ -418,6 +444,10 @@ pub fn draw_toolbar(cr: &cairo::Context, bar: &Toolbar, state: &BarState) -> Dra
         match button {
             Button::Audio => {
                 trace_speaker(cr, state.record_audio)?;
+                cr.stroke()?;
+            }
+            Button::Microphone => {
+                trace_microphone(cr, state.record_microphone)?;
                 cr.stroke()?;
             }
             _ => trace_icon(cr, *button)?,

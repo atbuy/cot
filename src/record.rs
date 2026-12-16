@@ -207,10 +207,6 @@ pub fn interrupt(child: &Child) {
     }
 }
 
-/// What plays through the default output, in PulseAudio's naming, which
-/// PipeWire also understands. Plain `-a` would record the microphone.
-const MEDIA_AUDIO: &str = "--audio=@DEFAULT_MONITOR@";
-
 /// Drops the requests already waiting on `lock`. Pressing the keybind again
 /// while the overlay is open leaves one there, and it would stop the
 /// recording as soon as it starts.
@@ -228,13 +224,13 @@ fn discard_requests(lock: &UnixListener) -> io::Result<()> {
 
 /// Records `area` to `path` and blocks until the recording ends. It ends when
 /// another process connects to `lock`, or when cot gets SIGINT, SIGTERM or
-/// SIGHUP. With `audio`, what plays through the speakers is recorded too.
-pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: bool) -> Result<(), Box<dyn Error>> {
+/// SIGHUP. `audio` names the source to record sound from, if any.
+pub fn record(area: Rect, path: &Path, lock: &UnixListener, audio: Option<&str>) -> Result<(), Box<dyn Error>> {
     discard_requests(lock)?;
     let mut command = Command::new("wf-recorder");
     command.arg("-g").arg(geometry(&area)).args(["-r", FRAME_RATE]);
-    if audio {
-        command.arg(MEDIA_AUDIO);
+    if let Some(device) = audio {
+        command.arg(format!("--audio={device}"));
     }
     let mut child = reset_signals(&mut command)
         .args(["-y", "-f"])

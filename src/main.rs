@@ -1,6 +1,8 @@
 // A console program would flash a terminal window on every keypress.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod audio;
 mod backend;
 #[cfg(target_os = "linux")]
 mod border;
@@ -285,6 +287,7 @@ fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
         eprintln!("cot: a recording covers one monitor, so only the part on that monitor is recorded");
     }
 
+    let input = audio::Input::open(settings.record_audio, settings.record_microphone)?;
     let path = match output {
         Some(path) => path,
         None => {
@@ -298,8 +301,9 @@ fn record_screen(output: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     };
     let border = border::Border::show(area).inspect_err(|e| eprintln!("cot: could not show the recording border: {e}"));
     record::wait_for_layers();
-    let recorded = record::record(area, &path, &lock, settings.record_audio);
+    let recorded = record::record(area, &path, &lock, input.as_ref().map(audio::Input::device));
     drop(border);
+    drop(input);
     recorded?;
     println!("{}", path.display());
     record::notify("Recording saved", &path.display().to_string(), false);

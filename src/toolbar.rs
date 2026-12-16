@@ -33,6 +33,8 @@ pub enum Button {
     Save,
     /// Turns recording the speakers on or off.
     Audio,
+    /// Turns recording the microphone on or off.
+    Microphone,
     Record,
     Settings,
 }
@@ -61,6 +63,7 @@ impl Button {
             Button::Redo => "Redo (Ctrl+Y)",
             Button::Save => "Save (Ctrl+S)",
             Button::Audio => "Record sound from the speakers",
+            Button::Microphone => "Record the microphone",
             Button::Record => "Start recording (Enter)",
             Button::Settings => "Settings",
         }
@@ -85,7 +88,7 @@ const SCREENSHOT_GROUPS: &[&[Button]] = &[
     &[Button::Save, Button::Settings],
 ];
 
-const RECORD_GROUPS: &[&[Button]] = &[&[Button::Audio, Button::Record, Button::Settings]];
+const RECORD_GROUPS: &[&[Button]] = &[&[Button::Audio, Button::Microphone, Button::Record, Button::Settings]];
 
 impl Mode {
     fn groups(self) -> &'static [&'static [Button]] {
@@ -308,7 +311,7 @@ mod tests {
     fn recording_has_its_own_buttons() {
         let bar = place(&rect(1000, 200, 400, 300), &monitors(), Mode::Record).unwrap();
         let buttons: Vec<Button> = bar.buttons.iter().map(|(b, _)| *b).collect();
-        assert_eq!(buttons, [Button::Audio, Button::Record, Button::Settings]);
+        assert_eq!(buttons, [Button::Audio, Button::Microphone, Button::Record, Button::Settings]);
         for pair in bar.buttons.windows(2) {
             assert_eq!(pair[1].1.x - pair[0].1.right(), BUTTON_GAP);
         }

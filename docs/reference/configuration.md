@@ -62,9 +62,15 @@ Where `cot record` puts videos. The same rules apply as for `save_folder`. Defau
 
 ### `record_audio`
 
-Whether `cot record` also records what plays through your speakers, such as a video or a game. The microphone is never recorded. Also set by the speaker button on the recording toolbar. Default: `false`.
+Whether `cot record` also records what plays through your speakers, such as a video or a game. Also set by the speaker button on the recording toolbar. Default: `false`.
 
 It records the default output as it was when the recording started, and needs PulseAudio or PipeWire with its PulseAudio support (`pipewire-pulse`).
+
+### `record_microphone`
+
+Whether `cot record` also records your default microphone. Also set by the microphone button on the recording toolbar. Default: `false`.
+
+It needs `pactl`, from libpulse, which `wf-recorder` already depends on. Together with `record_audio`, cot mixes both through a temporary silent output named `cot`, which it removes when the recording ends.
 
 ### `replay_length`
 

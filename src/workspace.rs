@@ -233,6 +233,10 @@ impl Workspace {
                 self.settings.record_audio = !self.settings.record_audio;
                 return Outcome::SaveSettings;
             }
+            Button::Microphone => {
+                self.settings.record_microphone = !self.settings.record_microphone;
+                return Outcome::SaveSettings;
+            }
             Button::Record => {
                 self.editor.commit();
                 return Outcome::Finish(self.selector.confirmed());
@@ -407,6 +411,18 @@ mod tests {
         assert!(ws.settings().record_audio);
         assert_eq!(click_button(&mut ws, Button::Audio), Outcome::SaveSettings);
         assert!(!ws.settings().record_audio);
+        assert_eq!(ws.selection(), Some(SELECTION));
+    }
+
+    #[test]
+    fn the_microphone_button_toggles_only_the_microphone() {
+        let mut ws = selected_for_recording(Settings::default());
+        assert!(!ws.settings().record_microphone);
+        assert_eq!(click_button(&mut ws, Button::Microphone), Outcome::SaveSettings);
+        assert!(ws.settings().record_microphone);
+        assert!(!ws.settings().record_audio);
+        assert_eq!(click_button(&mut ws, Button::Microphone), Outcome::SaveSettings);
+        assert!(!ws.settings().record_microphone);
         assert_eq!(ws.selection(), Some(SELECTION));
     }
 
