@@ -85,7 +85,7 @@ const SCREENSHOT_GROUPS: &[&[Button]] = &[
     &[Button::Save, Button::Settings],
 ];
 
-const RECORD_GROUPS: &[&[Button]] = &[&[Button::Audio], &[Button::Record, Button::Settings]];
+const RECORD_GROUPS: &[&[Button]] = &[&[Button::Audio, Button::Record, Button::Settings]];
 
 impl Mode {
     fn groups(self) -> &'static [&'static [Button]] {
@@ -309,6 +309,9 @@ mod tests {
         let bar = place(&rect(1000, 200, 400, 300), &monitors(), Mode::Record).unwrap();
         let buttons: Vec<Button> = bar.buttons.iter().map(|(b, _)| *b).collect();
         assert_eq!(buttons, [Button::Audio, Button::Record, Button::Settings]);
+        for pair in bar.buttons.windows(2) {
+            assert_eq!(pair[1].1.x - pair[0].1.right(), BUTTON_GAP);
+        }
         for (button, r) in &bar.buttons {
             assert!(inside(&bar.rect, r));
             assert_eq!(bar.button_at((r.x + 1, r.y + 1)), Some(*button));
